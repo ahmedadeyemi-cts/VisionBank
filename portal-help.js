@@ -195,8 +195,8 @@
     ]
   ]
 };
-  const page = (location.pathname.split('/').pop() || 'index').replace(/\.html$/i, '').toLowerCase();
-  const guide = guides[page === 'wxcc' ? 'webex' : page === 'dashboard' ? 'index' : page];
+  const page = (location.pathname.split('/').pop() || 'wxcc').replace(/\.html$/i, '').toLowerCase();
+  const guide = guides[(page === 'wxcc' || page === 'index') ? 'webex' : page === 'dashboard' ? 'index' : page];
   if (!guide || document.getElementById('vb-page-help')) return;
   const header = document.querySelector('header');
   if (!header) return;

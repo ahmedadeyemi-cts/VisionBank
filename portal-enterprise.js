@@ -10,7 +10,7 @@
   // The root dashboard is a view-only page. A licensing failure must not
   // misdirect ordinary viewers into the administrator authentication screen.
   // Keep enforcement fail-closed; do not display operational data on denial.
-  const isRootDashboard = location.pathname === "/" || location.pathname === "/index.html";
+  const isRootDashboard = location.pathname === "/" || location.pathname === "/index.html" || location.pathname === "/dashboard.html";
   function showDashboardLicenseNotice(reason) {
     if (!isRootDashboard) return false;
     if (document.getElementById("vb-dashboard-license-notice")) return true;
@@ -122,7 +122,7 @@
   }
 
   function markActiveNavigation() {
-    const current = normalizePath(location.pathname);
+    const current = document.querySelector('meta[name="webex-dashboard-build"]') ? "wxcc" : normalizePath(location.pathname);
     document.querySelectorAll(".portal-nav a[href]").forEach(link => {
       const target = normalizePath(link.getAttribute("href"));
       const active = target === current ||

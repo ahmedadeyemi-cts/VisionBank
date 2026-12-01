@@ -3,6 +3,10 @@ services:
     name: visionbank-dashboard
     runtime: static
     staticPublishPath: .
+    routes:
+      - type: redirect
+        source: /
+        destination: /wxcc.html
     headers:
       - path: /*
         name: X-Content-Type-Options

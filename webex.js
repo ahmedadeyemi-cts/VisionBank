@@ -536,6 +536,8 @@ function applyDashboardSettingsToForm(settings = {}, queueOptions = []) {
     ? settings.missedInteractionRecovery
     : {};
 
+  document.getElementById("postCallEnabled").checked = settings.postCallRecovery?.enabled === true;
+  document.getElementById("postCallSeconds").value = settings.postCallRecovery?.seconds ?? 60;
   if (telephony) telephony.checked = settings.showTelephonyQueues !== false;
   if (email) email.checked = settings.showEmailQueues === true;
   if (outbound) outbound.checked = settings.showOutboundQueue === true;
@@ -590,6 +592,8 @@ async function saveDashboardSettings() {
   const saveBtn = document.getElementById("saveDashboardSettingsBtn");
 
   if (window.VB_AGENT_INDICATORS && !window.VB_AGENT_INDICATORS.validForm()) { if (status) status.textContent = "Check the Agent State Indicator settings."; return; }
+  const postSeconds = document.getElementById("postCallSeconds");
+  if (!postSeconds.reportValidity()) return;
   const recoveryMode = document.getElementById("missedInteractionRecoveryMode")?.value || "auto-after-60";
   const recoverySeconds = Number(document.getElementById("missedInteractionRecoverySeconds")?.value || 60);
   if (!["webex-default","auto-after-60"].includes(recoveryMode) || !Number.isSafeInteger(recoverySeconds) || recoverySeconds < 15 || recoverySeconds > 600) {
@@ -612,6 +616,7 @@ async function saveDashboardSettings() {
       "Outbound Calling Queue",
     queueVisibility,
     agentStateIndicators: window.VB_AGENT_INDICATORS?.readSettings(),
+    postCallRecovery: { enabled: document.getElementById("postCallEnabled").checked, seconds: postSeconds.valueAsNumber },
     missedInteractionRecovery: {
       mode: recoveryMode,
       seconds: recoverySeconds,
@@ -665,6 +670,8 @@ function initDashboardSettingsUI() {
     document.getElementById("showOutboundQueue"),
     document.getElementById("showChatQueues"),
     document.getElementById("outboundQueueDisplayName"),
+    document.getElementById("postCallEnabled"),
+    document.getElementById("postCallSeconds"),
     document.getElementById("missedInteractionRecoveryMode"),
     document.getElementById("missedInteractionRecoverySeconds")
   ].filter(Boolean);

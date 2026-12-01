@@ -221,6 +221,13 @@
         <p class="dashboard-settings-help">A supplied reason ID takes priority over its name. Current Idle evidence is required; a signed-in session or old reason alone never triggers a reminder. The animation plays once per state transition on this browser.</p>
       </div>
 
+      <div class="dashboard-settings-group">
+        <h4>Post-call recovery</h4>
+        <label class="dashboard-settings-field"><span><input id="postCallEnabled" type="checkbox"> Enable recovery after voice wrap-up</span></label>
+        <label class="dashboard-settings-field">Recovery time (seconds)<input id="postCallSeconds" type="number" min="1" max="3600" step="1" value="60" required></label>
+        <p class="dashboard-settings-help">Create a Webex idle reason named Recovery Time and assign it to the agents first. The timer starts when Webex reports Recovery Time after a voice call.</p>
+      </div>
+
       <div class="dashboard-settings-group" id="missedInteractionRecoverySettings">
         <h4>Missed Interaction Recovery — Organization Default</h4>
         <p class="dashboard-settings-help">
@@ -929,10 +936,10 @@
 <script src="portal-enterprise.js?v=20261005-license1"></script>
 <script src="webex-report-health.js?v=20261001-completion-audit1"></script>
 <script src="webex-agent-performance.js?v=20261015-followup2"></script>
-<script src="webex.js?v=20261118-refresh1"></script>
+<script src="webex.js?v=20261201-recovery"></script>
 <script src="webex-reports.js?v=20261015-followup2"></script>
 <script src="webex-chat.js?v=20260924-v2"></script>
-<script src="webex-agent-indicators.js?v=20260929-channels1"></script>
+<script src="webex-agent-indicators.js?v=20261201-recovery"></script>
 <script src="webex-channel-activity.js?v=20261019-capacity1"></script>
 <script src="webex-voice-statistics.js?v=20261001-completion-audit1"></script>
 <script src="webex-integrated-chat.js?v=20261021-resume1"></script>

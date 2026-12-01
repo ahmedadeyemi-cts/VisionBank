@@ -58,6 +58,13 @@
       cell.dataset.vbState=state.category;cell.dataset.state=state.category;cell.dataset.vbIndicator='true';
       cell.classList.remove('vb-login-cue');cell.style.removeProperty('animation-delay');cell.textContent=state.label;
       cell.title=state.category==='unknown'?'Current state was not reported.':'Reported agent state: '+state.label;
+      const recovery=dashboard?.settings?.postCallRecovery, indicator=a?.stateIndicator;
+      if(recovery?.enabled && state.category==='idle' && indicator?.idleVerified && text(indicator.idleReason?.name).toLowerCase()==='recovery time' && indicator.stateStartedAt>0 && indicator.stateStartedAt<=now){
+        const line=root.document.createElement('small');line.className='vb-login-notice';
+        const remaining=indicator.stateStartedAt+recovery.seconds*1000-now;
+        line.textContent=remaining>0?'Remaining · '+duration(Math.ceil(remaining/1000)*1000):'Awaiting Webex state update';
+        cell.append(line);
+      }
       if(state.login) {
         const line=root.document.createElement('small');line.className='vb-login-notice';
         line.textContent=(state.due?'⚠ ':'')+'Not ready · '+duration(Math.max(0,now-state.since));cell.append(line);

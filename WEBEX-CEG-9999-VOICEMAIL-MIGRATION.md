@@ -10,13 +10,15 @@ Status: **staging adapter and tests completed; no live data-source switch** (202
 - Confirmed by Webex API GET /v1/telephony/config/voicemailGroups and GET /v1/telephony/config/locations/{locationId}/voicemailGroups/{id}.
 - The actual email copy content and delivery have not yet been verified by authenticated access to the recipient mailbox.
 
-## Requested 15-day automatic retention rule
-- Preserve both the internal Webex voicemail and email copy during the integration/validation.
-- User requires voicemail older than **15 days** to be automatically removed.
-- **Do not apply Webex organization-wide voicemail deletion settings** without explicit separate authorization: Cisco describes organization-level strict and permissive deletion policies, affecting users and groups beyond CEG 9999.
-- Target mailbox-specific email-copy retention on **VB_CEG_VM@visionbank.com**, subject to authorized mailbox administration and any applicable compliance/hold constraints. The system processing this mailbox must age messages using the original voicemail received timestamp, not an arbitrary processing date; use idempotent action and audit logging. No automatic deletion has been activated.
-- Retention for the internal Webex group mailbox cannot be claimed implemented by an email retention rule. It requires a separate supported group-scoped deletion capability or an approved organization-level policy.
-- Validate both mail delivery and that data needed for the VisionBank daily/monthly reports is reconciled before deleting voicemail or copies. Preserve existing reporting schedules and rollback.
+## Requested 15-day automatic retention rule — scoped to Webex internal group 9999 only
+- **Confirmed user decision:** Only delete voicemail messages older than 15 days from the **Webex internal CEG Voicemail group mailbox, extension 9999, AMES-MAIN**.
+- **Explicit exclusion:** Never purge, modify, or impose retention on the email copies delivered to **VB_CEG_VM@visionbank.com**. The call center team manages those messages independently.
+- **Explicit exclusion:** Do not change voicemail retention for other Webex voicemail groups, users, locations, or the organization's calling retention policy.
+- The general Control Hub voicemail expiration / Strict Deletion option documented by Cisco is organization-scoped, so it **must not be used** to fulfill this group-only request.
+- Determine first whether an authorized Webex Calling API can list and delete voicemail messages **belonging to voicemail group 9999**, as opposed to user voicemail. Cisco's published user-level voice messaging delete API does not establish that a group-specific deletion operation is supported.
+- If a supported group-specific API exists, implement daily scoped cleanup in dry-run mode, selecting only messages that are **strictly older than 15 × 24 hours** based on verified voicemail-received timestamps (or a clearly approved Central calendar-day policy). Guard group ID, location ID, and extension, apply deduplication, verify the message is not on legal/compliance hold, emit an audit record for each deletion, and only enable after safe verification.
+- If no supported group-only deletion API exists, leave deletion disabled and obtain Cisco confirmation of the supported method; do not simulate deletion by deleting the entire voicemail group or changing other mailboxes.
+- **No deletion has been enabled or executed.** Preserve all current call routing, email-copy settings, reporting portal, existing daily/monthly schedule, and their recipients.
 
 ## Existing schedule configuration (Cloudflare KV, verified)
 - Daily: **07:00 America/Chicago**, range **yesterday**, **PDF**, **4 recipients**, enabled.

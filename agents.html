@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://chat-widget.produs1.ciscoccservice.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https: wss:; media-src 'self' data: blob: https:; frame-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'; upgrade-insecure-requests">
     <meta name="referrer" content="no-referrer">
-  <title>VisionBank® | Agent Controls</title>
+  <title>VisionBank® | Webex Agent Controls</title>
+  <meta name="webex-agent-build" content="2026.08.27-standalone-v1" />
   <link rel="icon" type="image/png" href="assets/VisionBank-Logo.png" />
-  <link rel="stylesheet" href="agents.css" />
+  <link rel="stylesheet" href="webex-agent.css?v=20260827-standalone-v1" />
   <link rel="stylesheet" href="portal-enterprise.css?v=20261006-shell6" />
 <link rel="stylesheet" href="portal-help.css?v=20261013-help1">
 </head>
@@ -17,8 +18,7 @@
   <div id="loginView" class="login-shell">
     <section class="login-card">
       <img src="assets/VisionBank-Logo.png" alt="VisionBank" class="login-logo" />
-
-      <h1>Agent Controls</h1>
+      <h1>Webex Agent Controls</h1>
       <p>Sign in with your VisionBank credentials and Microsoft Authenticator code.</p>
 
       <form id="loginForm" class="form-grid">
@@ -26,43 +26,37 @@
           Username
           <input id="loginUsername" type="text" autocomplete="username" />
         </label>
-
         <label>
           Password
           <input id="loginPassword" type="password" autocomplete="current-password" />
         </label>
-
         <label id="totpWrapper" class="hidden">
           Microsoft Authenticator Code
           <input id="loginTotp" type="text" maxlength="6" inputmode="numeric" autocomplete="one-time-code" />
         </label>
-
         <button type="submit" class="btn-primary">Login</button>
       </form>
-
       <div id="loginMessage" class="message"></div>
     </section>
   </div>
 
   <div id="appView" class="hidden">
-
     <header class="vb-header">
       <div class="brand-block">
         <img src="assets/VisionBank-Logo.png" alt="VisionBank" class="vb-logo" />
         <div>
-          <h1>Agent Controls</h1>
-          <span>VisionBank® Contact Center</span>
+          <h1>Webex Agent Controls</h1>
+          <span>VisionBank® Webex Contact Center</span>
         </div>
       </div>
 
       <div class="header-actions">
         <nav class="portal-nav">
-          <a href="index">Dashboard</a>
-          <a href="security">Security</a>
-          <a href="agents">Agents</a>
-          <a href="fax">Fax</a>
-          <a href="voicemails">Voicemail</a>
-          <a href="directory">Directory</a>
+          <a href="webex.html">Webex Dashboard</a>
+          <a href="agents" class="active">Agents</a>
+          <a href="security.html">Security</a>
+          <a href="voicemails.html">Voicemail</a>
+          <a href="directory.html">Directory</a>
         </nav>
         <button id="themeToggle" class="btn-secondary">Dark mode</button>
         <button id="logoutBtn" class="btn-secondary">Logout</button>
@@ -70,14 +64,11 @@
     </header>
 
     <main class="main">
-
-      <section class="panel">
+      <section class="panel" hidden aria-hidden="true">
         <div class="section-header">
           <div>
-            <h2>Agent Signout Reminder Settings</h2>
-            <p>
-              Configure the reminder email sent to agents who are still logged in near the end of the day.
-            </p>
+            <h2>Notification service compatibility fields</h2>
+            <p>Notification scheduling remains in its separate existing service; these compatibility fields are not editable here.</p>
           </div>
           <span id="settingsStatus">Not loaded.</span>
         </div>
@@ -85,7 +76,7 @@
         <div class="settings-grid">
           <label>
             Reminder Enabled
-            <select id="reminderEnabled">
+            <select id="reminderEnabled" disabled>
               <option value="true">Enabled</option>
               <option value="false">Disabled</option>
             </select>
@@ -93,135 +84,173 @@
 
           <label>
             Reminder Time CST/CDT
-            <input id="reminderTime" type="time" value="16:55" />
+            <input id="reminderTime" type="time" value="16:55" disabled />
           </label>
 
           <label class="wide">
             CC Recipients
-            <textarea id="ccRecipients" rows="3" placeholder="rhonda.whitney@visionbank.com, david.vanbruggen@visionbank.com"></textarea>
+            <textarea id="ccRecipients" rows="3" placeholder="Managed by notification service" disabled></textarea>
           </label>
-        </div>
-      </section>
-
-<section class="panel">
-  <div class="section-header">
-    <div>
-      <h2>Auto-Logout Settings</h2>
-      <p>Configure the automated logout process used by Render. Times are CST/CDT.</p>
-    </div>
-    <span id="logoutSettingsStatus">Not loaded.</span>
-  </div>
-
-  <div class="settings-grid">
-    <label>
-      Auto-Logout Enabled
-      <select id="autoLogoutEnabled">
-        <option value="false">Disabled</option>
-        <option value="true">Enabled</option>
-      </select>
-    </label>
-
-    <label>
-      Weekday Logout Time CST/CDT
-      <input id="weekdayLogoutTime" type="time" value="17:30" />
-    </label>
-
-    <label>
-      Saturday Logout Time CST/CDT
-      <input id="saturdayLogoutTime" type="time" value="12:30" />
-    </label>
-
-    <label>
-      Target Mode
-      <select id="logoutTargetMode">
-        <option value="all">All Agents</option>
-        <option value="specific">Specific Agent</option>
-      </select>
-    </label>
-
-    <label>
-      Specific Agent Name
-      <input id="logoutTargetAgentName" type="text" placeholder="Ahmed Adeyemi" />
-    </label>
-
-    <label>
-      Dry Run
-      <select id="logoutDryRun">
-        <option value="true">Enabled - Test Only</option>
-        <option value="false">Disabled - Live Logout</option>
-      </select>
-    </label>
-  </div>
-
-  <div class="warning-box">
-    When enabled with Dry Run disabled, Render will automatically log out the selected agents at the configured times.
-  </div>
-</section>
-
-      <section class="actions-row">
-        <button id="saveSettingsBtn" class="btn-primary">Save Settings</button>
-        <button id="refreshAgentsBtn" class="btn-secondary">Refresh Logged-In Agents</button>
-        <button id="sendTestReminderBtn" class="btn-secondary">Send Test Reminder</button>
-      </section>
-
-      <section class="kpi-grid">
-        <div class="kpi-card">
-          <div id="kpiLoggedIn" class="kpi-value">--</div>
-          <div class="kpi-label">Logged-In Agents</div>
-        </div>
-
-        <div class="kpi-card">
-          <div id="kpiWithEmail" class="kpi-value">--</div>
-          <div class="kpi-label">Agents With Email</div>
-        </div>
-
-        <div class="kpi-card">
-          <div id="kpiMissingEmail" class="kpi-value">--</div>
-          <div class="kpi-label">Missing Email</div>
-        </div>
-
-        <div class="kpi-card">
-          <div id="kpiReminderTime" class="kpi-value">--</div>
-          <div class="kpi-label">Reminder Time</div>
         </div>
       </section>
 
       <section class="panel">
         <div class="section-header">
-          <h2>Currently Logged-In Agents</h2>
+          <div>
+            <h2>Automatic Webex Signout</h2>
+            <p>Cloudflare checks the schedule and calls Webex Contact Center directly. Times are CST/CDT.</p>
+          </div>
+          <span id="logoutSettingsStatus">Not loaded.</span>
+        </div>
+
+        <div class="settings-grid">
+          <label>
+            Auto-Signout Enabled
+            <select id="autoLogoutEnabled">
+              <option value="false">Disabled</option>
+              <option value="true">Enabled</option>
+            </select>
+          </label>
+
+          <label>
+            Weekday Signout Time CST/CDT
+            <input id="weekdayLogoutTime" type="time" value="17:30" />
+          </label>
+
+          <label>
+            Saturday Signout Time CST/CDT
+            <input id="saturdayLogoutTime" type="time" value="12:30" />
+          </label>
+
+          <label>
+            Target Mode
+            <select id="logoutTargetMode">
+              <option value="all">All Logged-In Agents</option>
+              <option value="specific">Specific Agent</option>
+            </select>
+          </label>
+
+          <label>
+            Specific Agent Name / Login ID
+            <input id="logoutTargetAgentName" type="text" placeholder="Agent Name or user@example.com" />
+          </label>
+
+          <label>
+            Dry Run
+            <select id="logoutDryRun">
+              <option value="true">Enabled - Test Only</option>
+              <option value="false">Disabled - Live Webex Signout</option>
+            </select>
+          </label>
+
+          <label class="wide">
+            Webex Logout Reason
+            <input id="logoutReason" type="text" value="VisionBank scheduled end-of-shift signout" maxlength="160" />
+          </label>
+        </div>
+
+        <div id="modeWarning" class="warning-box">
+          Dry Run is enabled. No Webex agents will actually be signed out until Dry Run is disabled and the settings are saved.
+        </div>
+        <div class="info-box">
+          If an agent still has an assigned contact, Webex can reject the logout. The scheduler leaves that agent eligible for retry during the next 60 minutes instead of interrupting the call. Live signout also requires the Webex Service App to be authorized for the agent/supervisor action scope (<code>cjp:user</code>).
+        </div>
+      </section>
+
+      <section class="actions-row">
+        <button id="saveSettingsBtn" class="btn-primary">Save Settings</button>
+        <button id="refreshAgentsBtn" class="btn-secondary">Refresh Logged-In Agents</button>
+        <button id="runAutoLogoutNowBtn" class="btn-secondary">Run Auto-Signout Now</button>
+        <button id="sendTestReminderBtn" class="btn-secondary">Reminder Info</button>
+      </section>
+
+      <div id="actionMessage" class="action-message hidden"></div>
+
+      <section class="kpi-grid">
+        <div class="kpi-card">
+          <div id="kpiLoggedIn" class="kpi-value">--</div>
+          <div class="kpi-label">Logged-In Webex Agents</div>
+        </div>
+        <div class="kpi-card">
+          <div id="kpiAvailable" class="kpi-value">--</div>
+          <div class="kpi-label">Available / Idle</div>
+        </div>
+        <div class="kpi-card">
+          <div id="kpiActiveContact" class="kpi-value">--</div>
+          <div class="kpi-label">On Active Contact</div>
+        </div>
+        <div class="kpi-card">
+          <div id="kpiSignoutMode" class="kpi-value small-kpi">--</div>
+          <div class="kpi-label">Signout Mode</div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-header">
+          <div>
+            <h2>Currently Logged-In Webex Agents</h2>
+            <p>Manual action uses the saved Dry Run setting.</p>
+          </div>
           <span id="agentMeta">No data loaded.</span>
         </div>
 
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Agent</th>
-              <th>Email</th>
-              <th>Team</th>
-              <th>Number</th>
-              <th>Status</th>
-              <th>Duration</th>
-              <th>Inbound</th>
-              <th>Missed</th>
-              <th>Transferred</th>
-              <th>Outbound</th>
-              <th>Start Date</th>
-            </tr>
-          </thead>
-
-          <tbody id="agentsBody">
-            <tr>
-              <td colspan="11" class="loading">Click Refresh Logged-In Agents to load data.</td>
-            </tr>
-          </tbody>
-        </table>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Agent</th>
+                <th>Login / Email</th>
+                <th>Team</th>
+                <th>Number</th>
+                <th>Status</th>
+                <th>Duration</th>
+                <th>Inbound</th>
+                <th>Missed</th>
+                <th>Transferred</th>
+                <th>Outbound</th>
+                <th>Session Start CST/CDT</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="agentsBody">
+              <tr><td colspan="12" class="loading">Click Refresh Logged-In Agents to load data.</td></tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
+      <section class="panel">
+        <div class="section-header">
+          <div>
+            <h2>Webex Signout History</h2>
+            <p>Shows manual, scheduled, Dry Run, reminder, and Webex failure results.</p>
+          </div>
+          <button id="refreshHistoryBtn" class="btn-secondary compact-btn">Refresh History</button>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table history-table">
+            <thead>
+              <tr>
+                <th>Time CST/CDT</th>
+                <th>Source</th>
+                <th>Agent</th>
+                <th>Result</th>
+                <th>Mode</th>
+                <th>Initiated By</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody id="historyBody">
+              <tr><td colspan="7" class="loading">No history loaded.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
     </main>
 
     <footer class="footer">
       <span id="securityStatus">Authenticated session active.</span>
-
       <div>
         <img src="assets/US-Signal-Logo.png" alt="US Signal" class="footer-logo" />
         <span>Created and maintained by Ahmed Adeyemi, ©2025. US Signal</span>
@@ -231,7 +260,7 @@
 
   <script src="portal-session.js?v=20261005-license1"></script>
   <script src="portal-enterprise.js?v=20261005-license1"></script>
-  <script src="agents.js?v=20261003-r4"></script>
+  <script src="webex-agent.js?v=20261001-cleanup"></script>
 <script src="portal-help.js?v=20261015-followup2"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-const BUILD = "2026.08.27-standalone-v1";
+const BUILD = "2026.12.02-webex-reminder-v2";
 const CENTRAL_TZ = "America/Chicago";
 
 const AUTH_STATE_KEY = "webex-oauth-state";
@@ -69,7 +69,7 @@ export default {
         return json({
           success: false,
           error: "webex-reminder-email-not-enabled",
-          message: "Webex automatic signout is active. Email reminders remain on the existing Agent Controls service so the stable VisionBank Worker does not need to be modified."
+          message: "Use Send Test Reminder in the VisionBank Agents portal. The security Worker handles reminder delivery."
         }, cors, 501);
       }
 
@@ -588,7 +588,7 @@ async function loadSettings(env) {
     await env.LOGOUT_CONFIG.get("settings", "json");
 
   const initial = {
-    reminderEnabled: false,
+    reminderEnabled: legacyReminder?.reminderEnabled !== false,
     reminderTime: legacyReminder?.reminderTime || "16:55",
     ccRecipients: Array.isArray(legacyReminder?.ccRecipients)
       ? legacyReminder.ccRecipients
@@ -610,7 +610,7 @@ async function loadSettings(env) {
     timezone: CENTRAL_TZ,
     logoutReason: "VisionBank scheduled end-of-shift signout",
     retryWindowMinutes: AUTO_RETRY_MINUTES,
-    reminderProvider: "legacy-worker",
+    reminderProvider: "visionbank-security-webex",
     updatedAt: null
   };
 
@@ -620,7 +620,7 @@ async function loadSettings(env) {
 
 async function saveSettings(env, body) {
   const settings = {
-    reminderEnabled: false,
+    reminderEnabled: body?.reminderEnabled === true,
     reminderTime: String(body?.reminderTime || "16:55"),
     ccRecipients: Array.isArray(body?.ccRecipients)
       ? body.ccRecipients.map(x => String(x).trim()).filter(Boolean)
@@ -641,7 +641,7 @@ async function saveSettings(env, body) {
       body?.logoutReason || "VisionBank scheduled end-of-shift signout"
     ).trim(),
     retryWindowMinutes: AUTO_RETRY_MINUTES,
-    reminderProvider: "legacy-worker",
+    reminderProvider: "visionbank-security-webex",
     updatedAt: new Date().toISOString()
   };
 
@@ -897,7 +897,7 @@ async function handleSettingsGet(request, env, cors) {
     build: BUILD,
     settings,
     reminderNote:
-      "Webex email reminders remain on the existing legacy Agent Controls service. Automatic Webex signout runs from this standalone Worker.",
+      "Webex reminder emails are scheduled by the VisionBank security Worker. Automatic Webex signout runs from this standalone Worker.",
     session: {
       username: auth.session.username,
       role: auth.session.role,

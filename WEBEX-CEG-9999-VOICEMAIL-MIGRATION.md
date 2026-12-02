@@ -2,18 +2,21 @@
 
 Status: **staging adapter and tests completed; no live data-source switch** (2026-12-02).
 
-## Verified Webex configuration (read-only API)
-- Webex Calling voicemail group: **CEG Voicemail**
-- Extension: **9999**
-- Location: **AMES-MAIN** (from Control Hub screenshot)
-- Enabled: **true**
-- Message storage type: **EXTERNAL**
-- Existing external message delivery mailbox is on **visionbank.com**. Preserve the current mailbox and routing.
-- Separate new-message notification: **disabled**.
-- Separate email-copy setting: **disabled**.
-- Webex API GET /v1/telephony/config/voicemailGroups succeeded and matched exactly one 9999 CEG group. GET /v1/telephony/config/locations/{locationId}/voicemailGroups/{id} succeeded.
+## Verified Webex configuration (read-only API; rechecked 2026-12-02)
+- Webex Calling voicemail group: **CEG Voicemail**, extension **9999**, AMES-MAIN, enabled.
+- Message storage is now **INTERNAL**, reflecting the user's latest change.
+- **Email a copy of voicemail message is enabled**, destination **VB_CEG_VM@visionbank.com**, as configured by the user.
+- Separate new-message notification remains disabled.
+- Confirmed by Webex API GET /v1/telephony/config/voicemailGroups and GET /v1/telephony/config/locations/{locationId}/voicemailGroups/{id}.
+- The actual email copy content and delivery have not yet been verified by authenticated access to the recipient mailbox.
 
-**Implication:** Voicemail messages are already delivered to the configured external mailbox. Config APIs identify and configure the mailbox; they are not a proven source of individual group message details. Use a validated feed from that mailbox, not an inferred call-detail record. Do not change group routing/storage or enable a competing email destination before the existing mailbox is integrated and tested.
+## Requested 15-day automatic retention rule
+- Preserve both the internal Webex voicemail and email copy during the integration/validation.
+- User requires voicemail older than **15 days** to be automatically removed.
+- **Do not apply Webex organization-wide voicemail deletion settings** without explicit separate authorization: Cisco describes organization-level strict and permissive deletion policies, affecting users and groups beyond CEG 9999.
+- Target mailbox-specific email-copy retention on **VB_CEG_VM@visionbank.com**, subject to authorized mailbox administration and any applicable compliance/hold constraints. The system processing this mailbox must age messages using the original voicemail received timestamp, not an arbitrary processing date; use idempotent action and audit logging. No automatic deletion has been activated.
+- Retention for the internal Webex group mailbox cannot be claimed implemented by an email retention rule. It requires a separate supported group-scoped deletion capability or an approved organization-level policy.
+- Validate both mail delivery and that data needed for the VisionBank daily/monthly reports is reconciled before deleting voicemail or copies. Preserve existing reporting schedules and rollback.
 
 ## Existing schedule configuration (Cloudflare KV, verified)
 - Daily: **07:00 America/Chicago**, range **yesterday**, **PDF**, **4 recipients**, enabled.

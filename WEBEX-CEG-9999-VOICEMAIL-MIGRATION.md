@@ -1,6 +1,16 @@
 # VisionBank migration: Webex Calling CEG voicemail group (9999)
 
-Status: **staging adapter and tests completed; no live data-source switch** (2026-12-02).
+Status: **Webex 9999 source deployed for manual portal viewing and Send Email; scheduled reporting still uses legacy source** (2026-12-02). The authenticated end-to-end email delivery test requires an authorized portal Send Email action and recipient confirmation.
+
+## Live manual reporting release (2026-12-02)
+- Cloudflare `visionbank-security` active version: `f9dac6ab-4a13-4131-af3b-cc0afdd8e02b`; baseline `b79e1406-8dbe-427a-b159-077872c23638` retained for rollback.
+- Deployed optional `source=webex` on the existing `GET /api/voicemails/report` and `POST /api/voicemails/send-daily` endpoints, using the verified Webex API member group ID for 9999.
+- Portal HTML now loads `voicemails-webex-9999-20261202.js?v=1`, automatically adds `source=webex` to manual report and Send Email requests, preserves current styling, PDF/CSV attachment code, existing four configured report recipients, and displays the Webex message ID in the Voicemail ID column (Call ID and Reference No. unavailable if not exposed).
+- Current production Webex internal group contains one test message, duration 5s, created `2026-12-02T17:37:45.059Z`. Do not infer successful portal email delivery from an API record alone.
+- The portal's manual **Today → Refresh Report → Send Email** workflow is now set to Webex, but automated daily/monthly scheduled report paths remain legacy until manual delivery is confirmed. No email was sent by this deployment action.
+- API route status remained unchanged before and after deployment; remote command requests receive preexisting 403 due to access restrictions. Syntax and isolated mapping tests passed. 
+- Neither internal voicemail nor the team's email copies were deleted or modified.
+
 
 ## Verified Webex configuration (read-only API; rechecked 2026-12-02)
 - Webex Calling voicemail group: **CEG Voicemail**, extension **9999**, AMES-MAIN, enabled.

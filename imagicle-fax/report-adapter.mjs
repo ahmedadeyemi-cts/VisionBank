@@ -52,13 +52,21 @@ export function normalizeImagicleFax(fax, direction) {
     direction,
     date: fax.date,
     reportDate: faxCalendarDay(fax.date),
+    // The user responsible for the fax, not the administrator API login.
     username: typeof fax.username === "string" ? fax.username : "",
+    sentByUser: direction === "Outbound" && typeof fax.username === "string"
+      ? fax.username : "",
     status: typeof fax.status === "string" ? fax.status : "Unknown",
     senderName: fax.sender?.name || "",
     senderNumber: fax.sender?.faxNumber || "",
     recipientName: fax.recipient?.name || "",
     recipientNumber: fax.recipient?.faxNumber || "",
-    subject: fax.subject || ""
+    subject: fax.subject || "",
+    // Optional fields only: never invent pages, duration or reference number.
+    pages: fax.numberOfPages != null && Number.isFinite(Number(fax.numberOfPages))
+      ? Number(fax.numberOfPages) : null,
+    referenceNumber: typeof fax.referenceNumber === "string" ? fax.referenceNumber : "",
+    durationSeconds: null
   };
 }
 export async function fetchImagicleFaxReport({

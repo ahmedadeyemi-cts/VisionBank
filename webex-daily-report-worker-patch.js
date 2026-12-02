@@ -211,41 +211,19 @@ function webexReportFindAnswerContext(task, taskLegs = [], carActivities = []) {
 }
 
 function webexReportTransferSignal(task, taskLegs = [], carActivities = []) {
-  const taskCounts = [
-    task?.transferCount,
-    task?.blindTransferCount,
-    task?.agentToDnTransferCount,
-    task?.agentToAgentTransferCount,
-    task?.agentToEntrypointTransferCount,
-    task?.agentToQueueTransferCount,
-    task?.queueTransferToEPCount,
-    task?.queueTransferToQueueCount,
-    task?.transferInToEPCount
-  ];
-
-  if (taskCounts.some(value => webexReportNumber(value) > 0)) return true;
-  if (webexReportText(task?.transferEpDN)) return true;
-  if (webexReportLower(task?.status).includes("transfer")) return true;
-
-  if (taskLegs.some(leg =>
-    webexReportNumber(leg?.transferCount) > 0 ||
-    webexReportNumber(leg?.blindTransferCount) > 0
-  )) return true;
-
-  const activities = (Array.isArray(carActivities) && carActivities.length)
-    ? carActivities
-    : webexReportActivities(task);
-
-  return activities.some(activity => {
-    const transferType = webexReportText(activity?.transferType);
-    const activityText = [
-      activity?.activityType,
-      activity?.activityName,
-      activity?.eventName
-    ].map(webexReportLower).join(" ");
-
-    return Boolean(transferType) || activityText.includes("transfer");
-  });
+  const counts = [task.transferCount, task.blindTransferCount,
+    task.agentToDnTransferCount, task.agentToAgentTransferCount,
+    task.agentToEntrypointTransferCount, task.agentToQueueTransferCount,
+    task.queueTransferToEPCount, task.queueTransferToQueueCount];
+  if (counts.some(value => Number(value) > 0)) return true;
+  if (taskLegs.some(leg => Number(leg.transferCount) > 0 || Number(leg.blindTransferCount) > 0)) return true;
+  const completed = value => /^(transfertodn|transferred|transferred-to-dn|transfer-completed|blind-transfer-completed|consult-transfer-completed)$/.test(webexReportLower(value));
+  if ([task.contactHandleType, task.terminationType, task.status].some(completed)) return true;
+  return [...carActivities, ...webexReportActivities(task)].some(activity =>
+    [activity.eventName, activity.activityType, activity.activityName].some(completed) ||
+    (webexReportLower(activity.activityType) === "blind-transfer" && Number(activity.endedTime) > 0 &&
+      !/fail|cancel|reject|error/i.test([activity.eventName, activity.terminationReason, activity.nextState].join(" ")))
+  );
 }
 
 function webexReportTransferDestination(task, taskLegs = [], carActivities = []) {
@@ -358,6 +336,8 @@ function buildWebexDailyReportPayload(tasks, taskLegs, carTasks, now = Date.now(
 
   const answeredCalls = [];
   const abandonedCalls = [];
+  const transferredIds = new Set();
+  let classifiedCount = 0;
 
   for (const task of inboundTasks) {
     const contactId = webexReportText(task?.id);
@@ -365,6 +345,10 @@ function buildWebexDailyReportPayload(tasks, taskLegs, carTasks, now = Date.now(
     const carActivities = contactId ? (carActivitiesByTaskId.get(contactId) || []) : [];
     const answered = webexReportHasAnswerSignal(task, legs, carActivities);
     const abandoned = !answered && webexReportHasAbandonSignal(task, legs);
+
+    const transferred = webexReportTransferSignal(task, legs, carActivities);
+    if (contactId && transferred) transferredIds.add(contactId);
+    if (answered || abandoned || transferred) classifiedCount++;
 
     if (answered) {
       const startEpoch = webexReportEpoch(task?.createdTime);
@@ -389,7 +373,6 @@ function buildWebexDailyReportPayload(tasks, taskLegs, carTasks, now = Date.now(
         activityDurationMs,
         totalDurationMs
       );
-      const transferred = webexReportTransferSignal(task, legs, carActivities);
       const transferredTo = transferred ? webexReportTransferDestination(task, legs, carActivities) : null;
 
       answeredCalls.push({
@@ -470,6 +453,8 @@ function buildWebexDailyReportPayload(tasks, taskLegs, carTasks, now = Date.now(
       totalCallsReceived,
       answeredCalls: answeredCount,
       abandonedCalls: abandonedCount,
+      transferredOutCalls: transferredIds.size,
+      classifiedCalls: classifiedCount,
       answerRate: totalCallsReceived > 0 ? (answeredCount / totalCallsReceived) * 100 : 0,
       abandonRate: totalCallsReceived > 0 ? (abandonedCount / totalCallsReceived) * 100 : 0
     },

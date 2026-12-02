@@ -349,12 +349,12 @@
     if(!wxcc){
       const stats=appendPanel('vbChatStats','Chat Statistics',globalPanel,true);
       if(stats)stats.insertAdjacentHTML('beforeend',`<p class="vb-ops-meta" id="chat-freshness" role="status"></p><div class="vb-ops-cards" id="chat-cards"></div><p class="vb-ops-meta" id="chat-mean-note"></p>`);
+      const fields=[['Customer Name',nameFor],['Contact ID',r=>r.contactId],['Queue',r=>r.queue||'Unavailable'],['Agent (reported)',r=>r.agent||'Unavailable'],
+        ['Started (CST/CDT)',r=>time(r.startedAt),r=>r.startedAt||0],['First accepted (CST/CDT)',r=>time(r.connectedAt),r=>r.connectedAt||0],
+        ['Ended (CST/CDT)',r=>time(r.endedAt),r=>r.endedAt||0],['Recorded queue duration',r=>duration(r.queueWaitMs),r=>r.queueWaitMs??-1],['Status',r=>r.status]];
+      table(appendPanel('vbHandledChats',"Today's Handled Chats",$('answeredCallsPanel')),'chat-handled',fields,[['all','Handled contacts started today'],['active','Active now (30-day snapshot)'],['completed','Completed today (including earlier starts)']]);
+      table(appendPanel('vbAbandonedChats',"Today's Abandoned Chats",$('abandonedCallsPanel')),'chat-abandoned',fields.concat([['Reported reason',r=>r.abandonmentType||'Not supplied']]));
     }
-    const fields=[['Customer Name',nameFor],['Contact ID',r=>r.contactId],['Queue',r=>r.queue||'Unavailable'],['Agent (reported)',r=>r.agent||'Unavailable'],
-      ['Started (CST/CDT)',r=>time(r.startedAt),r=>r.startedAt||0],['First accepted (CST/CDT)',r=>time(r.connectedAt),r=>r.connectedAt||0],
-      ['Ended (CST/CDT)',r=>time(r.endedAt),r=>r.endedAt||0],['Recorded queue duration',r=>duration(r.queueWaitMs),r=>r.queueWaitMs??-1],['Status',r=>r.status]];
-    table(appendPanel('vbHandledChats',"Today's Handled Chats",$('answeredCallsPanel')),'chat-handled',fields,[['all','Handled contacts started today'],['active','Active now (30-day snapshot)'],['completed','Completed today (including earlier starts)']]);
-    if(!wxcc)table(appendPanel('vbAbandonedChats',"Today's Abandoned Chats",$('abandonedCallsPanel')),'chat-abandoned',fields.concat([['Reported reason',r=>r.abandonmentType||'Not supplied']]));
     const callbackPanel=appendPanel('vbCallbacks','Webex Callback Call History', $('vbAbandonedChats')||$('abandonedCallsPanel'));
     if(callbackPanel)callbackPanel.insertAdjacentHTML('beforeend','<p class="vb-ops-warning">Provider-reported callback interactions, including callbacks created outside this dashboard. Use Callback Workspace for dashboard-scheduled requests. Call history is not pending schedule inventory.</p>');
     table(callbackPanel,'callback-history',[
@@ -419,12 +419,14 @@
       `${window.VB_AGENT_PERFORMANCE?.filterMessage(base)||''} Reported sessions: ${presentation.sessionFresh?time(base.generatedAtEpoch):'Not reported / stale'} · Chat workload: ${liveOK?time(live.liveObservedAt):'Not reported / stale'}. “Not reported” is missing data, not an unavailable agent. History-only rows show past work, not current sign-in. ${$('agent-performance-view')?.value==='separate'?'Calls and chats appear in separate tables.':'Calls and chats share one agent row.'} A free chat slot does not guarantee that Webex will route a chat to the agent.`);
     renderAgentActivity(presentation);
     if(embedded){renderQueues();window.VB_AGENT_INDICATORS?.decorate(presentation,approved()?base:null,approved()?live:null);return;}
-    const filter=tables.get('chat-handled')?.filter||'all';let handled=[],handledOK=false,note='';
-    if(filter==='active'){handled=(live?.liveRows?.filter(r=>r.status==='Active')||[]).map(r=>({...r,connectedAt:daily?.rows?.find(d=>d.contactId===r.contactId)?.connectedAt??null}));handledOK=liveOK;note=`Currently connected contacts from the 30-day snapshot · ${time(live?.liveObservedAt)}`;}
-    else if(filter==='completed'){handled=daily?.completedRows?.filter(r=>r.handled===true)||[];handledOK=completedOK;note=`Handled contacts ending today, including starts in prior 30 days · ${time(daily?.completedObservedAt)}`;}
-    else{handled=daily?.rows?.filter(r=>r.handled===true)||[];handledOK=dailyOK;note=`Handled contacts STARTED today, including ongoing conversations · ${time(daily?.dailyObservedAt)}`;}
-    fill('chat-handled',handled,handledOK,note);
-    fill('chat-abandoned',daily?.completedRows?.filter(r=>r.status==='Abandoned')||[],completedOK,`Provider-marked abandonment before handling, contacts ENDING today · ${time(daily?.completedObservedAt)}. No browser-close inference.`);
+    if(tables.has('chat-handled')){
+      const filter=tables.get('chat-handled')?.filter||'all';let handled=[],handledOK=false,note='';
+      if(filter==='active'){handled=(live?.liveRows?.filter(r=>r.status==='Active')||[]).map(r=>({...r,connectedAt:daily?.rows?.find(d=>d.contactId===r.contactId)?.connectedAt??null}));handledOK=liveOK;note=`Currently connected contacts from the 30-day snapshot · ${time(live?.liveObservedAt)}`;}
+      else if(filter==='completed'){handled=daily?.completedRows?.filter(r=>r.handled===true)||[];handledOK=completedOK;note=`Handled contacts ending today, including starts in prior 30 days · ${time(daily?.completedObservedAt)}`;}
+      else{handled=daily?.rows?.filter(r=>r.handled===true)||[];handledOK=dailyOK;note=`Handled contacts STARTED today, including ongoing conversations · ${time(daily?.dailyObservedAt)}`;}
+      fill('chat-handled',handled,handledOK,note);
+      fill('chat-abandoned',daily?.completedRows?.filter(r=>r.status==='Abandoned')||[],completedOK,`Provider-marked abandonment before handling, contacts ENDING today · ${time(daily?.completedObservedAt)}. No browser-close inference.`);
+    }
     const cb=daily?.callbacks;fill('callback-history',cb?.rows||[],approved()&&cb?.status==='ready'&&fresh(cb.observedAt,150000),cb?.status==='ready'?`Provider-reported callback interactions · ${time(cb.observedAt)}. Retry counts are reported retries, not a count of confirmed customer-dial attempts.`:'Callback call history is unavailable. Use Callback Workspace for saved plans and schedule confirmations.');
     window.VB_DAILY_REPORT_STATUS?.refresh();
     renderQueues();
@@ -462,7 +464,7 @@
     const now=Date.now();
     if(!inLive&&now>=nextChatAttempt.live){lastLiveAttempt=now;inLive=request('live').finally(()=>{inLive=null;});}
     if(!inDaily&&now>=nextChatAttempt.daily){lastDailyAttempt=now;inDaily=request('daily').finally(()=>{inDaily=null;});}
-    void requestCustomerNames();
+    if(tables.has('chat-handled'))void requestCustomerNames();
     render();
   }
   if(typeof fetchWebexDashboard==='function') {

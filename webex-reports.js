@@ -389,6 +389,10 @@
   function renderAbandonedRow(row) {
     const code = row.followupCode || "needs-followup";
     const title = row.followupDetail || followupLabel(code);
+    const note = row.manualFollowup?.done && row.manualFollowup.note?.trim();
+    const noteMarkup = note
+      ? `<div class="vb-followup-note"><strong>Follow-up note</strong><br>${html(note)}</div>`
+      : "";
     return `
       <tr class="vb-followup-row vb-followup-row-${html(code)}">
         <td>${html(row.ani || "-")}</td>
@@ -399,7 +403,7 @@
         <td>${html(displayedDuration(row.timeToAbandon))}</td>
         <td>${html(row.abandonmentStage || "Abandoned")}</td>
         <td>${html(row.agentName || "-")}</td>
-        <td><span class="vb-followup-status vb-followup-status-${html(code)}" title="${html(title)}">${html(row.followupLabel || followupLabel(code))}</span></td>
+        <td><span class="vb-followup-status vb-followup-status-${html(code)}" title="${html(title)}">${html(row.followupLabel || followupLabel(code))}</span>${noteMarkup}</td>
         <td>${html(row.followupTimeCentral || "—")}</td>
         <td>${html(row.followupAgent || "—")}</td>
       </tr>`;

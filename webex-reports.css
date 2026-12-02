@@ -387,3 +387,11 @@ body.enterprise-dark .vb-followup-status-outbound-attempt { background:#18334e; 
 #vbCallbackFollowupForm { display:grid; gap:14px; }
 #vbCallbackFollowupForm label { display:grid; gap:6px; }
 #vbCallbackFollowupForm input { padding:10px; width:100%; box-sizing:border-box; }
+
+.vb-followup-note {
+  margin-top: .35rem;
+  max-width: 32ch;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

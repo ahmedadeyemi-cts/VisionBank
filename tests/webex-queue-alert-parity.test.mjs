@@ -29,4 +29,12 @@ test('Webex queue alert renderer is cache-busted for the parity fix',()=>{
   assert.match(html,/portal-enterprise\.css\?v=20261006-shell6/);
 });
 
-test('embedded queue renderer loads the embedded performance release',()=>{assert.match(read('wxcc.html'),/webex-integrated-chat\.js\?v=20261021-resume1/);});
+test('embedded and root dashboards load the same versioned queue renderer',()=>{
+  const renderer = /<script src="(webex-integrated-chat\.js\?v=[^"]+)"/g;
+  const urls = ['wxcc.html','index.html'].map(page => {
+    const matches = [...read(page).matchAll(renderer)];
+    assert.equal(matches.length, 1, page);
+    return matches[0][1];
+  });
+  assert.equal(urls[0], urls[1]);
+});

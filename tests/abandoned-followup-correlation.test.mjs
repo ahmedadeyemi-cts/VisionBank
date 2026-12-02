@@ -75,15 +75,17 @@ test('phone normalization accepts common US formatting without guessing withheld
   assert.equal(api.phoneKey('Private'),'');
 });
 
-test('abandoned-call UI exposes status/filter/time/agent columns and callback selection excludes confirmed helped',()=>{
+test('abandoned-call UI exposes status/filter/time/agent columns and callback scheduling excludes completed follow-ups',()=>{
   const html=read('webex.html');
   const selection=read('webex-abandoned-selection.js');
   assert.match(html,/id="abandonedFollowupFilter"/);
   assert.match(html,/id="abandonedFollowupSummary"/);
   for(const title of ['Follow-up Status','Follow-up / Call Time','Handled By']) assert.ok(html.includes(title));
   assert.ok(selection.includes("!['helped','manual-done'].includes(row.followupCode)"));
-  assert.match(selection,/tr\.cells\.length !== 11/);
-  assert.match(selection,/colspan', '14'/);
+  const headers = html.match(/<table id="abandonedCallsTable"[^>]*>[\s\S]*?<\/thead>/)[0];
+  const columns = headers.match(/<th\b/g).length;
+  assert.equal(Number(selection.match(/tr\.cells\.length !== (\d+)/)[1]), columns);
+  assert.ok(selection.includes("setAttribute('colspan', String(header.cells.length))"));
   assert.match(selection,/Called back — helped/);
 });
 
@@ -102,8 +104,14 @@ test('follow-up styling uses status text plus semantic color instead of color al
 });
 
 test('report and callback assets are cache-busted for follow-up correlation',()=>{
-  const html=read('webex.html');
-  assert.match(html,/webex-reports\.css\?v=20261015-followup2/);
-  assert.match(html,/webex-reports\.js\?v=20261015-followup2/);
-  assert.match(html,/webex-abandoned-selection\.js\?v=20261015-followup2/);
+  for (const asset of ['webex-reports.css', 'webex-reports.js', 'webex-abandoned-selection.js']) {
+    const urls = ['webex.html', 'wxcc.html', 'index.html'].map(page => {
+      const references = [...read(page).matchAll(/(?:href|src)="([^"]+)"/g)]
+        .map(match => match[1]).filter(url => url.split('?')[0] === asset);
+      assert.equal(references.length, 1, page + ' should load ' + asset + ' once');
+      assert.ok(new URLSearchParams(references[0].split('?')[1]).get('v'), page + ' should version ' + asset);
+      return references[0];
+    });
+    assert.equal(new Set(urls).size, 1, asset + ' version should match across report pages');
+  }
 });

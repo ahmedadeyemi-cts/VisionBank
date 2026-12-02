@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import {createHash} from 'node:crypto';
 import {publicRecord,createNativeClient} from '../../callback-settings/native.mjs';
 const read=n=>fs.readFileSync(new URL('../../'+n,import.meta.url),'utf8');
 function daily(){const window={VB_SECURITY:{allowed:true}},document={readyState:'loading',getElementById:()=>null,querySelectorAll:()=>[],addEventListener(){}};
@@ -10,21 +9,22 @@ function daily(){const window={VB_SECURITY:{allowed:true}},document={readyState:
 test('missing counts/rates are not fabricated zero values',()=>{const d=daily();for(const n of [undefined,null,'',NaN,Infinity,-1]){assert.equal(d.displayCount(n),'—');assert.equal(d.formatRate(n),'—');}assert.equal(d.displayCount(0),'0');});
 test('daily denominators are explicitly received and zero denominator is undefined',()=>{const d=daily();assert.equal(d.rateFromCounts(4,10),'40.0%');assert.equal(d.rateFromCounts(0,10),'0.0%');assert.equal(d.rateFromCounts(0,0),'—');assert.equal(d.rateFromCounts(11,10),'—');});
 test('missing durations differ from recorded zero duration',()=>{const d=daily();assert.equal(d.displayedDuration(null),'Not reported');assert.equal(d.displayedDuration('00:00:00'),'00:00:00');});
-test('pre-cutover default preserves the contact-center dashboard with the reviewed security baseline',()=>{
- // Baseline includes only the shared help stylesheet and script added to the reviewed dashboard.
- const s=read('index.html');assert.equal(createHash('sha256').update(s).digest('hex'),'bfef733b11218b629964600e888d37536995d221cd5b473dc80fc2afbbe95989');
- assert.ok(s.includes('Contact Center Realtime Dashboard'));assert.equal((s.match(/src="dashboard\.js\?v=/g)||[]).length,1);
+test('root serves the Webex dashboard in place with the shared access checks',()=>{
+ const s=read('index.html');
+ assert.equal(s,read('wxcc.html'),'root and wxcc.html should serve the same dashboard');
+ assert.ok(s.includes('Webex Contact Center Dashboard'));
  for(const asset of ['portal-session.js','portal-auth-fetch.js','portal-security-precheck.js'])assert.ok(s.includes(asset));
  assert.ok(!s.includes('portal-page-auth.js'));
- assert.ok(s.includes('Content-Security-Policy'));
+ assert.match(s, /http-equiv="Content-Security-Policy"[^>]*script-src 'self';[^>]*object-src 'none'/);
  assert.ok(!/http-equiv=["']refresh|location\.(?:replace|assign)\(/i.test(s));
 });
-test('restored default retains security approval and existing assets',()=>{
+test('root retains the pending access overlay and loads the callback workspace',()=>{
  const s=read('index.html'),precheck=read('portal-security-precheck.js');
  for(const value of ['access-denied-overlay','portal-security-precheck.js'])assert.ok(s.includes(value));
  for(const value of ['/security/check','security-approved','window.VB_SECURITY = data'])assert.ok(precheck.includes(value));
- for(const asset of ['dashboard.js','style.css','assets/VisionBank-Logo.png','portal-security-precheck.js'])assert.ok(fs.existsSync(new URL('../../'+asset,import.meta.url)));
- assert.ok(!s.includes('webex-abandoned-selection.js'));
+ for(const asset of ['webex.js','webex.css','assets/VisionBank-Logo.png','portal-security-precheck.js','webex-abandoned-selection.js'])assert.ok(fs.existsSync(new URL('../../'+asset,import.meta.url)));
+ assert.ok(s.includes('data-security-state="checking"'));
+ assert.match(s,/src="webex-abandoned-selection\.js\?v=[^"]+"/);
 });
 test('Webex testing and callback workspace remain at the separate page',()=>{
  const s=read('webex.html');assert.ok(s.includes('Webex Dashboard'));assert.ok(s.includes('vbCallbackWorkspace'));assert.ok(s.includes('webex-abandoned-selection.js'));

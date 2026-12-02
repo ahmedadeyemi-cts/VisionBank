@@ -319,6 +319,23 @@
         </div>
       </section>
 
+      <!-- WEBEX GROUP 9999 INTERNAL MAILBOX CAPACITY -->
+      <section class="panel" aria-label="Webex CEG voicemail capacity">
+        <div class="section-header">
+          <div>
+            <h2>CEG Voicemail (9999) — Mailbox Capacity</h2>
+            <p>Webex internal voicemail only. Cleanup starts at 50 minutes; the call center email copies are never deleted here.</p>
+          </div>
+          <button id="refreshCegCapacityBtn" class="btn-secondary" type="button">Refresh Capacity</button>
+        </div>
+        <div class="kpi-grid">
+          <div class="kpi-card"><div id="cegCapacityUsed" class="kpi-value">--</div><div class="kpi-label">Storage Used</div></div>
+          <div class="kpi-card"><div id="cegCapacityCount" class="kpi-value">--</div><div class="kpi-label">Stored Messages</div></div>
+        </div>
+        <p id="cegCapacityStatus" role="status">Not checked.</p>
+        <p id="cegCapacityLast">No cleanup check has been recorded.</p>
+      </section>
+
       <!-- DAILY BREAKDOWN -->
       <section class="panel">
         <div class="section-header">
@@ -405,7 +422,7 @@
 
   <script src="portal-session.js?v=20261005-license1"></script>
   <script src="portal-enterprise.js?v=20261005-license1"></script>
-  <script src="voicemails-webex-9999-20261202.js?v=1"></script>
+  <script src="voicemails-webex-capacity-20261202.js?v=1"></script>
 <script src="portal-help.js?v=20261015-followup2"></script>
 </body>
 </html>

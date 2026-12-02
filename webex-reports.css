@@ -388,9 +388,13 @@ body.enterprise-dark .vb-followup-status-outbound-attempt { background:#18334e; 
 #vbCallbackFollowupForm label { display:grid; gap:6px; }
 #vbCallbackFollowupForm input { padding:10px; width:100%; box-sizing:border-box; }
 
+#abandonedCallsTable th[data-sort="followupCode"] {
+  min-width: clamp(18rem, 28vw, 32rem);
+}
+
 .vb-followup-note {
   margin-top: .35rem;
-  max-width: 32ch;
+  max-width: 64ch;
   text-align: left;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

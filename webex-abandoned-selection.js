@@ -64,12 +64,12 @@ function render() {
     box.id = 'vbCallbackSelectPage'; box.setAttribute('aria-label', 'Select eligible calls on this page');
     box.addEventListener('change', () => { for (const row of current.pageRows.filter(selectable)) setSelected(row, box.checked); });
     th.dataset.callbackHeading = 'selection'; th.append(box); header.prepend(th);
-    for (const title of ['Callback status', 'Scheduled window — CST/CDT']) {
-      const cell = node('th', title); cell.dataset.callbackHeading = title; header.append(cell);
-    }
+    const cell = node('th', 'Callback status');
+    cell.dataset.callbackHeading = 'Callback status';
+    header.append(cell);
   }
   const body = document.getElementById('abandonedCallsBody');
-  if (!current.pageRows.length) { body.querySelector('td')?.setAttribute('colspan', '14'); syncButtons(); return; }
+  if (!current.pageRows.length) { body.querySelector('td')?.setAttribute('colspan', String(header.cells.length)); syncButtons(); return; }
   [...body.rows].forEach((tr, index) => {
     if (tr.querySelector('[data-callback-cell]')) return;
     const row = current.pageRows[index]; if (!row || tr.cells.length !== 11) return;
@@ -78,8 +78,8 @@ function render() {
     box.setAttribute('aria-label', 'Select abandoned call from ' + String(row.ani || 'unknown number'));
     box.addEventListener('change', () => setSelected(row, box.checked)); td.append(box); tr.prepend(td);
     const label = row.manualFollowup?.done ? 'Marked done — excluded' : row.followupCode === 'helped' ? 'Called back — helped' : row.callbackScheduleId ? 'Already scheduled' : possible(row) ? 'Native status not verified' : 'Not eligible / already attempted';
-    const statusCell=node('td',label),windowCell=node('td',row.callbackScheduledWindow||'—');
-    statusCell.dataset.callbackStatus=key(row);windowCell.dataset.callbackWindow=key(row);tr.append(statusCell,windowCell);
+    const statusCell=node('td',label);
+    statusCell.dataset.callbackStatus=key(row);tr.append(statusCell);
   });
   applyLedger();void loadRecords();
   syncButtons();
@@ -240,9 +240,6 @@ function applyLedger(){
     const state=row.status==='scheduled'&&row.window.startEpoch<=Date.now()?'due-outcome-unconfirmed':row.status;
     const cell=document.querySelector('[data-callback-status="'+row.contactId+'"]');
     if(cell){cell.textContent=labels[state]||callbackStatusLabel(state);cell.title=row.outcomeObservation?.message||row.nativeObservation?.message||row.reason||'';}
-    const time=document.querySelector('[data-callback-window="'+row.contactId+'"]');
-    if(time)time.textContent=new Date(row.window.startEpoch).toLocaleString('en-US',{timeZone:'America/Chicago',timeZoneName:'short'})+' – '+
-      new Date(row.window.endEpoch).toLocaleTimeString('en-US',{timeZone:'America/Chicago',hour:'2-digit',minute:'2-digit'});
     const box=document.querySelector('[data-callback-select="'+row.contactId+'"]');if(box){box.disabled=!fresh(current);}
   }
 }

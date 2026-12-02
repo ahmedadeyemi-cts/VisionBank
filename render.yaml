@@ -4,6 +4,9 @@ services:
     runtime: static
     staticPublishPath: .
     routes:
+      - type: redirect
+        source: /agents
+        destination: /agents.html
       - type: rewrite
         source: /
         destination: /wxcc.html

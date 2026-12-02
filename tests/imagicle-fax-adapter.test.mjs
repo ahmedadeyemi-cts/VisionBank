@@ -17,6 +17,28 @@ test("normalizes documented Imagicle faxList fields without inventing duration",
   assert.equal(row.recipientNumber, "2222");
   assert.equal("duration" in row, false);
 });
+test("outbound sender is attributed to the fax's own username, not administrator", () => {
+  const row = normalizeImagicleFax(
+    fax("out-1", "2026-12-02T15:35:00", {
+      username: "FG_4344_MAIN",
+      status: "Sent",
+      numberOfPages: 3,
+      referenceNumber: "2026.0.00000298"
+    }), "Outbound"
+  );
+  assert.equal(row.username, "FG_4344_MAIN");
+  assert.equal(row.sentByUser, "FG_4344_MAIN");
+  assert.equal(row.pages, 3);
+  assert.equal(row.referenceNumber, "2026.0.00000298");
+  assert.equal(row.durationSeconds, null);
+});
+test("does not misattribute outbound faxes when the API omits the owner", () => {
+  const row = normalizeImagicleFax(fax("out-2", "2026-12-02T15:35:00", {
+    username: undefined
+  }), "Outbound");
+  assert.equal(row.sentByUser, "");
+  assert.equal(row.username, "");
+});
 test("Central Time conversion respects offset and preserves Imagicle local timestamp dates", () => {
   assert.equal(faxCalendarDay("2026-12-02T01:00:00Z"), "2026-12-01");
   assert.equal(faxCalendarDay("2026-12-01T16:20:44.0000000"), "2026-12-01");

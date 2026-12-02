@@ -1,6 +1,18 @@
 # VisionBank migration: Webex Calling CEG voicemail group (9999)
 
-Status: **PRODUCTION WEBEX CUTOVER DEPLOYED for manual portal, Send Email, and scheduled daily/monthly reports** (2026-12-02). Internal voicemail cleanup remains dry-run only; authenticated PDF email delivery has not yet been verified by the recipient.
+Status: **Webex reporting deployed; 50-minute oldest-first internal mailbox capacity cleanup deployed with strict scope checks** (2026-12-02). Cron execution and the actual Webex deletion permission at threshold remain to be verified; legacy endpoints and fax reporting are intentionally unchanged.
+
+## CEG 9999 internal voicemail capacity release — 2026-12-02
+
+- Cloudflare `visionbank-security` version **`c0691116-e219-4752-a6eb-30915605b0c6`**, deployed at 100% traffic. Baseline rollback version: `355b2a00-5b16-4552-8790-31091f465672`.
+- Scheduled cleanup task `ceg-9999-capacity` added to the existing 5-minute task runner; it does **not** change the organization-wide expiration policy and does **not** touch fax or legacy API endpoints.
+- Requires exact, unique Webex group **CEG Voicemail**, extension **9999**, enabled; its current internal storage and email copy to `VB_CEG_VM@visionbank.com` must both be verified before deletion.
+- Re-reads complete Webex voicemail group inventory before every individual deletion. At **3000 seconds / 50 minutes** or higher, deletes the oldest by received timestamp using the member-scoped voicemail DELETE endpoint, stopping when below 3000 seconds; maximum **12 deletions per 5-minute run**. Invalid metadata, duplicate IDs, ambiguous group identity, invalid pagination, missing copy settings, and upstream failures stop cleanup.
+- The call center team's email copies are never touched. Existing reports remain Webex-sourced and email schedules remain unchanged.
+- Read-only status endpoint: authenticated `GET /api/webex/voicemail-capacity`. It reports minutes, count, planned deletions and latest scheduled action without exposing caller details. An updated portal `voicemails-webex-capacity-20261202.js` adds a capacity panel, pending Render publishing at the time of this note.
+- Simulated execution tested: 5s mailbox no deletion; 55min mailbox deletes two 5min messages leaving 45min; 100min mailbox reduces below threshold without crossing group scope; invalid group, email copy, duration and API responses fail closed.
+- **Live test:** latest verified group held one message (5 seconds). No actual production deletion has occurred. The Cloudflare scheduled-run receipt and group-specific live DELETE permissions cannot be confirmed at this low mailbox utilization. Operational status should remain qualified until the first scheduled audit is observed.
+- **Reporting caveat:** the current report reads retained Webex messages; metadata for messages deleted later is not yet archived, so historical report views may omit messages that were removed for capacity. Email copies remain with the call center team. Consider a policy-approved metadata archive before significant volume accumulates.
 
 ## Production completion — Webex only (2026-12-02)
 - Current active Cloudflare Worker version: `ac8bbf33-8b5c-4870-9c4b-693e49d4078d`; immediate rollback baseline: `f9dac6ab-4a13-4131-af3b-cc0afdd8e02b`.

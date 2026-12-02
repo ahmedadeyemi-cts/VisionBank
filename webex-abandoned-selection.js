@@ -72,7 +72,7 @@ function render() {
   if (!current.pageRows.length) { body.querySelector('td')?.setAttribute('colspan', String(header.cells.length)); syncButtons(); return; }
   [...body.rows].forEach((tr, index) => {
     if (tr.querySelector('[data-callback-cell]')) return;
-    const row = current.pageRows[index]; if (!row || tr.cells.length !== 11) return;
+    const row = current.pageRows[index]; if (!row || tr.cells.length !== 12) return;
     const td = node('td', ''), box = document.createElement('input'); box.type = 'checkbox';
     td.dataset.callbackCell = 'selection'; box.dataset.callbackSelect = key(row); box.disabled = !selectable(row);
     box.setAttribute('aria-label', 'Select abandoned call from ' + String(row.ani || 'unknown number'));

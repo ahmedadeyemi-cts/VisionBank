@@ -391,10 +391,11 @@
     const title = row.followupDetail || followupLabel(code);
     const note = row.manualFollowup?.done && row.manualFollowup.note?.trim();
     const noteMarkup = note
-      ? `<div class="vb-followup-note"><strong>Follow-up note</strong><br>${html(note)}</div>`
+      ? `<div class="vb-followup-note">${html(note)}</div>`
       : "";
     return `
       <tr class="vb-followup-row vb-followup-row-${html(code)}">
+        <td><span class="vb-followup-status vb-followup-status-${html(code)}" title="${html(title)}">${html(row.followupLabel || followupLabel(code))}</span></td>
         <td>${html(row.ani || "-")}</td>
         <td>${html(row.dnis || "-")}</td>
         <td>${html(row.startTimeCentral || "-")}</td>
@@ -402,8 +403,8 @@
         <td>${html(displayedDuration(row.totalIvrQueueDuration))}</td>
         <td>${html(displayedDuration(row.timeToAbandon))}</td>
         <td>${html(row.abandonmentStage || "Abandoned")}</td>
+        <td>${noteMarkup}</td>
         <td>${html(row.agentName || "-")}</td>
-        <td><span class="vb-followup-status vb-followup-status-${html(code)}" title="${html(title)}">${html(row.followupLabel || followupLabel(code))}</span>${noteMarkup}</td>
         <td>${html(row.followupTimeCentral || "—")}</td>
         <td>${html(row.followupAgent || "—")}</td>
       </tr>`;
@@ -415,7 +416,7 @@
     if(exportButton)exportButton.disabled=!reportCurrent();
     if(!reportCurrent()){
       const body=byId(kind==='answered'?'answeredCallsBody':'abandonedCallsBody');
-      if(body)body.innerHTML=`<tr><td colspan="${kind==='answered'?10:11}" class="report-empty">${window.VB_SECURITY?.allowed!==true?'Reporting access is not approved.':'Report is loading, stale, or unavailable. Retrying automatically; no zero totals are inferred.'}</td></tr>`;
+      if(body)body.innerHTML=`<tr><td colspan="${kind==='answered'?10:12}" class="report-empty">${window.VB_SECURITY?.allowed!==true?'Reporting access is not approved.':'Report is loading, stale, or unavailable. Retrying automatically; no zero totals are inferred.'}</td></tr>`;
       for(const suffix of ['PrevPage','NextPage']){const b=byId(kind+suffix);if(b)b.disabled=true;}
       setText(kind+'RecordCount','Not reported');setText(kind+'PageStatus','Not reported');
       if(kind==='abandoned'){
@@ -431,7 +432,7 @@
 
     const start = (state.page - 1) * REPORT_PAGE_SIZE;
     const pageRows = state.filtered.slice(start, start + REPORT_PAGE_SIZE);
-    const colspan = kind === "answered" ? 10 : 11;
+    const colspan = kind === "answered" ? 10 : 12;
 
     if (!pageRows.length) {
       const filtered = getSearchValue(kind) || (kind === "abandoned" && getFollowupFilter() !== "all");
@@ -486,7 +487,7 @@
     const body = byId(kind === "answered" ? "answeredCallsBody" : "abandonedCallsBody");
     if (!body) return;
     if (kind === "abandoned") window.VB_ABANDONED_SELECTION?.invalidate(message);
-    const colspan = kind === "answered" ? 10 : 11;
+    const colspan = kind === "answered" ? 10 : 12;
     body.innerHTML = `<tr><td colspan="${colspan}" class="loading">${html(message)}</td></tr>`;
     if (kind === "abandoned") renderFollowupSummary();
   }

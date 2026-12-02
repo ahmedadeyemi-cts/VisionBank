@@ -12,7 +12,7 @@
     <link rel="icon" type="image/png" href="assets/VisionBank-Logo.png" />
 
     <link rel="stylesheet" href="webex.css?v=20261013-loginfilter1" />
-    <link rel="stylesheet" href="webex-reports.css?v=20261202-note-width" />
+    <link rel="stylesheet" href="webex-reports.css?v=20261202-compact-followup" />
     <link rel="stylesheet" href="webex-chat.css?v=20260924-v2" />
     <link rel="stylesheet" href="webex-enterprise-analytics.css?v=20261013-enterprise4" />
 
@@ -867,21 +867,22 @@
       <table id="abandonedCallsTable" class="data-table daily-report-table">
         <thead>
           <tr>
-            <th data-sort="ani">ANI</th>
-            <th data-sort="dnis">Called Number (DNIS)</th>
-            <th data-sort="startEpoch">Start Time (CST/CDT)</th>
-            <th data-sort="totalDurationMs">Total Call Duration</th>
-            <th data-sort="totalIvrQueueMs">Total IVR / Queue Duration</th>
-            <th data-sort="timeToAbandonMs">Time to Abandon</th>
-            <th data-sort="abandonmentStage">Abandonment Stage</th>
-            <th data-sort="agentName">Agent Name</th>
             <th data-sort="followupCode">Follow-up Status</th>
+            <th data-sort="ani">ANI</th>
+            <th data-sort="dnis">Called Number</th>
+            <th data-sort="startEpoch">Start CST</th>
+            <th data-sort="totalDurationMs">Call Time</th>
+            <th data-sort="totalIvrQueueMs">Queue Time</th>
+            <th data-sort="timeToAbandonMs">Time to Abandon</th>
+            <th data-sort="abandonmentStage">Stage</th>
+            <th class="followup-note-heading">Follow-up Note</th>
+            <th data-sort="agentName">Agent Name</th>
             <th data-sort="followupEpoch">Follow-up / Call Time</th>
             <th data-sort="followupAgent">Handled By</th>
           </tr>
         </thead>
         <tbody id="abandonedCallsBody">
-          <tr><td colspan="11" class="loading">Loading today's abandoned calls…</td></tr>
+          <tr><td colspan="12" class="loading">Loading today's abandoned calls…</td></tr>
         </tbody>
       </table>
     </div>
@@ -937,7 +938,7 @@
 <script src="webex-report-health.js?v=20261001-completion-audit1"></script>
 <script src="webex-agent-performance.js?v=20261015-followup2"></script>
 <script src="webex.js?v=20261201-recovery"></script>
-<script src="webex-reports.js?v=20261202-visible-note"></script>
+<script src="webex-reports.js?v=20261202-compact-followup"></script>
 <script src="webex-chat.js?v=20260924-v2"></script>
 <script src="webex-agent-indicators.js?v=20261201-recovery"></script>
 <script src="webex-channel-activity.js?v=20261019-capacity1"></script>
@@ -945,7 +946,7 @@
 <script src="webex-integrated-chat.js?v=20261021-resume1"></script>
 <script src="webex-enterprise-analytics.js?v=20261013-enterprise4"></script>
 <script type="module" src="webex-abandoned-callback-settings.js?v=20261001-token-manager1"></script>
-<script type="module" src="webex-abandoned-selection.js?v=20261202-note-width"></script>
+<script type="module" src="webex-abandoned-selection.js?v=20261202-compact-followup"></script>
 <script src="portal-help.js?v=20261015-followup2"></script>
 </body>
 </html>

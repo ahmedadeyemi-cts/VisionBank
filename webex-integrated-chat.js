@@ -349,13 +349,15 @@
     const options=$('agent-performance-options');
     for(const node of agent.querySelectorAll('.vb-chat-session-note,.vb-channel-legend'))options?.append(node);
     if(!embedded){
-    const stats=appendPanel('vbChatStats','Chat Statistics',globalPanel,true);
-    if(stats)stats.insertAdjacentHTML('beforeend',`<p class="vb-ops-meta" id="chat-freshness" role="status"></p><div class="vb-ops-cards" id="chat-cards"></div><p class="vb-ops-meta" id="chat-mean-note"></p>`);
+    if(!wxcc){
+      const stats=appendPanel('vbChatStats','Chat Statistics',globalPanel,true);
+      if(stats)stats.insertAdjacentHTML('beforeend',`<p class="vb-ops-meta" id="chat-freshness" role="status"></p><div class="vb-ops-cards" id="chat-cards"></div><p class="vb-ops-meta" id="chat-mean-note"></p>`);
+    }
     const fields=[['Customer Name',nameFor],['Contact ID',r=>r.contactId],['Queue',r=>r.queue||'Unavailable'],['Agent (reported)',r=>r.agent||'Unavailable'],
       ['Started (CST/CDT)',r=>time(r.startedAt),r=>r.startedAt||0],['First accepted (CST/CDT)',r=>time(r.connectedAt),r=>r.connectedAt||0],
       ['Ended (CST/CDT)',r=>time(r.endedAt),r=>r.endedAt||0],['Recorded queue duration',r=>duration(r.queueWaitMs),r=>r.queueWaitMs??-1],['Status',r=>r.status]];
     table(appendPanel('vbHandledChats',"Today's Handled Chats",$('answeredCallsPanel')),'chat-handled',fields,[['all','Handled contacts started today'],['active','Active now (30-day snapshot)'],['completed','Completed today (including earlier starts)']]);
-    table(appendPanel('vbAbandonedChats',"Today's Abandoned Chats",$('abandonedCallsPanel')),'chat-abandoned',fields.concat([['Reported reason',r=>r.abandonmentType||'Not supplied']]));
+    if(!wxcc)table(appendPanel('vbAbandonedChats',"Today's Abandoned Chats",$('abandonedCallsPanel')),'chat-abandoned',fields.concat([['Reported reason',r=>r.abandonmentType||'Not supplied']]));
     const callbackPanel=appendPanel('vbCallbacks','Webex Callback Call History', $('vbAbandonedChats')||$('abandonedCallsPanel'));
     if(callbackPanel)callbackPanel.insertAdjacentHTML('beforeend','<p class="vb-ops-warning">Provider-reported callback interactions, including callbacks created outside this dashboard. Use Callback Workspace for dashboard-scheduled requests. Call history is not pending schedule inventory.</p>');
     table(callbackPanel,'callback-history',[

@@ -397,7 +397,6 @@
       <tr class="vb-followup-row vb-followup-row-${html(code)}">
         <td><span class="vb-followup-status vb-followup-status-${html(code)}" title="${html(title)}">${html(row.followupLabel || followupLabel(code))}</span></td>
         <td>${html(row.ani || "-")}</td>
-        <td>${html(row.dnis || "-")}</td>
         <td>${html(row.startTimeCentral || "-")}</td>
         <td>${html(displayedDuration(row.totalCallDuration))}</td>
         <td>${html(displayedDuration(row.totalIvrQueueDuration))}</td>
@@ -407,6 +406,7 @@
         <td>${html(row.agentName || "-")}</td>
         <td>${html(row.followupTimeCentral || "—")}</td>
         <td>${html(row.followupAgent || "—")}</td>
+        <td>${html(row.dnis || "-")}</td>
       </tr>`;
   }
 

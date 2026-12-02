@@ -66,7 +66,7 @@ function render() {
     th.dataset.callbackHeading = 'selection'; th.append(box); header.prepend(th);
     const cell = node('th', 'Callback status');
     cell.dataset.callbackHeading = 'Callback status';
-    header.append(cell);
+    header.querySelector('[data-sort="dnis"]').before(cell);
   }
   const body = document.getElementById('abandonedCallsBody');
   if (!current.pageRows.length) { body.querySelector('td')?.setAttribute('colspan', String(header.cells.length)); syncButtons(); return; }
@@ -79,7 +79,7 @@ function render() {
     box.addEventListener('change', () => setSelected(row, box.checked)); td.append(box); tr.prepend(td);
     const label = row.manualFollowup?.done ? 'Marked done — excluded' : row.followupCode === 'helped' ? 'Called back — helped' : row.callbackScheduleId ? 'Already scheduled' : possible(row) ? 'Native status not verified' : 'Not eligible / already attempted';
     const statusCell=node('td',label);
-    statusCell.dataset.callbackStatus=key(row);tr.append(statusCell);
+    statusCell.dataset.callbackStatus=key(row);tr.lastElementChild.before(statusCell);
   });
   applyLedger();void loadRecords();
   syncButtons();

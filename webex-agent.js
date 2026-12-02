@@ -474,10 +474,25 @@ runAutoLogoutNowBtn?.addEventListener("click", async function () {
 // TEST REMINDER
 // =====================================================
 sendTestReminderBtn?.addEventListener("click", async function () {
-  showActionMessage(
-    "Webex automatic signout is handled by its dedicated service. Notification scheduling is managed separately.",
-    "success"
-  );
+  const confirmed = confirm("Send a Webex signout reminder now to every currently logged-in agent with an email address, and copy the configured CC recipients?");
+  if (!confirmed) return;
+  sendTestReminderBtn.disabled = true;
+  hideActionMessage();
+  try {
+    const res = await fetch(`${SECURITY_BASE}/api/webex/agent/reminder/test`, {
+      method: "POST",
+      headers: authHeaders()
+    });
+    const data = await res.json();
+    if (!res.ok || data.success !== true) throw new Error(data.error || "Reminder send failed");
+    showActionMessage(`Webex reminder completed: ${data.sent} sent, ${data.skippedNoEmail} missing email, ${data.activeAgentCount} active agent(s).`, "success");
+    await loadHistory();
+  } catch (err) {
+    console.error("Webex reminder test failed:", err);
+    showActionMessage(`Webex reminder failed: ${err.message || err}`, "error");
+  } finally {
+    sendTestReminderBtn.disabled = false;
+  }
 });
 
 refreshHistoryBtn?.addEventListener("click", loadHistory);

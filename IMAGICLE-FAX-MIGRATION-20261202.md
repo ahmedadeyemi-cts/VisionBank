@@ -1,5 +1,5 @@
 # VisionBank Fax Reporting — Imagicle Digital Fax Migration
-Status: adapter staged and tested, not switched in production (December 2, 2026).
+Status: organization-wide web reporting verified; API `/Mine` scope still insufficient for all-users reporting; adapter staged (7 tests passed), production not switched (December 2, 2026).
 
 ## Decision
 Imagicle Digital Fax replaces Alianza/Intermedia for fax reporting. Never interpret an Imagicle permission or network error as zero faxes. Do not use the retired provider as a fallback after migration.
@@ -30,6 +30,18 @@ References:
 - `tests/imagicle-fax-adapter.test.mjs`: simulated schema, date, pagination, HTTP 403 and invalid response checks. 5/5 tests passed.
 - Local exploratory Worker patch is in the authorized Mac workspace `~/visionbank-imagicle-migration-20261202/patched-worker.js`; it has **not** been deployed. The current production fax portal still calls the old Alianza API, so its data must not be treated as current Imagicle results.
 - Existing fax schedules are disabled (two saved schedules, zero enabled). Keep disabled until Imagicle data and recipient mapping are confirmed.
+
+## Administrator global views confirmed (December 2, 2026)
+
+The user provided authenticated Imagicle UCX screenshots showing **Global Inbox**, **Global Outbox**, **Reports**, and **Interactive Fax Detail Analysis**, all from the `administrator` login. These are screenshots of the web portal, **not proof that the `/Mine` REST endpoints return global records**.
+
+- Global Inbox: **243 total** selected/visible in the screenshot, with user, status, caller/called numbers, pages, received date, reference number and server.
+- Global Outbox: **59 total** selected/visible in the screenshot. Its **USER** column identifies the sending fax account (e.g. `FG_4344_MAIN`), separate from the `administrator` account used to log in; status includes Sent and Failed.
+- Interactive Fax Detail Analysis on December 2: **six inbound attempts** in the visible date range: two Success and four Failed, including remote/local numbers, duration, pages, user and reference number. These observations are specific to the screenshot, not current API data.
+- The new adapter preserves `username` and adds `sentByUser` for Outbound; it never substitutes `administrator` for a missing fax owner. Optional pages/reference fields are preserved only when provided; duration is not invented.
+- The screenshots establish that organization-wide reporting data exists in the portal. **The current authenticated `Inbound/Mine` and `Outbound/Mine` Postman calls both return HTTP 200 with `{"faxList":[]}`**, demonstrating API access but **not global fax coverage**.
+- Before production cutover, identify an Imagicle-supported **global report export, scheduled report delivery or global read-only API** for all users, and cross-check per-day counts and owner attribution with the interactive report. Never silently report the administrator's empty personal inbox as zero organization-wide faxes.
+- Seven staged adapter tests passed including outbound sender identification and explicit no-owner behavior. No changes were deployed to the existing Fax Reports backend or its disabled schedules.
 
 ## Remaining steps
 1. Imagicle or the platform administrator confirms the correct tenant REST hostname and whether CloudFront/WAF access must be allowed, and grants the appropriate Digital Fax permission scope.

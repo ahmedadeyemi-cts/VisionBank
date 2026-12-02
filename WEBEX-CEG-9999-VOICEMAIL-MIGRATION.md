@@ -10,17 +10,23 @@ Status: **staging adapter and tests completed; no live data-source switch** (202
 - Confirmed by Webex API GET /v1/telephony/config/voicemailGroups and GET /v1/telephony/config/locations/{locationId}/voicemailGroups/{id}.
 - The actual email copy content and delivery have not yet been verified by authenticated access to the recipient mailbox.
 
-## Requested 15-day automatic retention rule — scoped to Webex internal group 9999 only
-- **Confirmed user decision:** Only delete voicemail messages older than 15 days from the **Webex internal CEG Voicemail group mailbox, extension 9999, AMES-MAIN**.
-- **Explicit exclusion:** Never purge, modify, or impose retention on the email copies delivered to **VB_CEG_VM@visionbank.com**. The call center team manages those messages independently.
-- **Explicit exclusion:** Do not change voicemail retention for other Webex voicemail groups, users, locations, or the organization's calling retention policy.
-- The general Control Hub voicemail expiration / Strict Deletion option documented by Cisco is organization-scoped, so it **must not be used** to fulfill this group-only request.
-- Determine first whether an authorized Webex Calling API can list and delete voicemail messages **belonging to voicemail group 9999**, as opposed to user voicemail. Cisco's published user-level voice messaging delete API does not establish that a group-specific deletion operation is supported.
-- If a supported group-specific API exists, implement daily scoped cleanup in dry-run mode, selecting only messages that are **strictly older than 15 × 24 hours** based on verified voicemail-received timestamps (or a clearly approved Central calendar-day policy). Guard group ID, location ID, and extension, apply deduplication, verify the message is not on legal/compliance hold, emit an audit record for each deletion, and only enable after safe verification.
-- If no supported group-only deletion API exists, leave deletion disabled and obtain Cisco confirmation of the supported method; do not simulate deletion by deleting the entire voicemail group or changing other mailboxes.
-- **No deletion has been enabled or executed.** Preserve all current call routing, email-copy settings, reporting portal, existing daily/monthly schedule, and their recipients.
+## Current retention decision — 50-minute mailbox capacity trigger (2026-12-02)
 
-## Existing schedule configuration (Cloudflare KV, verified)
+**The previous 15-day auto-deletion request is superseded.** The current requirement is based on storage utilization, not message age.
+
+- Target: Webex Calling **CEG Voicemail** at **AMES-MAIN**, extension **9999**, internal voicemail storage only.
+- Cisco documentation states **100 minutes total mailbox capacity**; the operational cleanup threshold is **50 minutes** (3,000 seconds).
+- At **50 minutes or above**, select the **oldest voicemail messages first**, continuing until projected usage is strictly below 50 minutes.
+- No deletion occurs below 50 minutes. Check total stored recording durations, not the number of messages or their email delivery timestamps.
+- Never delete or modify email copies sent to **VB_CEG_VM@visionbank.com**. The call center team maintains its own mailbox.
+- Never touch other Webex users, voicemail groups, or organization-wide expiration settings. Do not delete/recreate group 9999.
+- Current initial implementation is a **dry-run-only capacity planner**, not a scheduled Cloudflare deletion. Files: `webex-voicemail-group/ceg-9999-capacity-planner.mjs` and `tests/ceg-9999-capacity-planner.test.mjs`. It strictly verifies mailbox identity, group ID and extension, full authenticated inventory, message durations/timestamps, and produces an oldest-first candidate list without any delete code.
+- **Live read-only API check:** the Webex group configuration API confirms extension 9999, but calls to `GET /telephony/voiceMessages/members/{groupId}/voiceMessages` and `GET /telephony/voiceMessages/members/{groupId}/summary` returned HTTP **204 with no message list or summary**. Those documented member APIs support people/workspaces/virtual lines and newer integrated features (hunt groups, queues, auto attendants), not necessarily standalone voicemail groups.
+- Because complete message inventory and message ownership cannot currently be proven through the configured token, **automatic deletion remains disabled**. Never guess remaining capacity from email copies. Cisco-supported standalone voicemail group message listing/deletion must be validated first.
+- **Test result:** 9 local Node tests passed for Central Time reporting adapter and oldest-first capacity planner on December 2, 2026. This does not constitute an authenticated live mailbox deletion test.
+
+## Existing schedule configuration
+ (Cloudflare KV, verified)
 - Daily: **07:00 America/Chicago**, range **yesterday**, **PDF**, **4 recipients**, enabled.
 - Monthly: **08:00 America/Chicago**, stored range **this-month** (worker may override this at runtime for monthly schedules), **PDF + CSV**, **4 recipients**, enabled.
 - Keep recipients, timing, frequency, attachments and template unless specifically approved.

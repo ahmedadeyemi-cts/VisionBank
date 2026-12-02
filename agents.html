@@ -64,11 +64,11 @@
     </header>
 
     <main class="main">
-      <section class="panel" hidden aria-hidden="true">
+      <section class="panel">
         <div class="section-header">
           <div>
-            <h2>Notification service compatibility fields</h2>
-            <p>Notification scheduling remains in its separate existing service; these compatibility fields are not editable here.</p>
+            <h2>Webex Agent Signout Email Reminder</h2>
+            <p>Send reminder emails only to agents actively logged in to Webex Contact Center at the configured Central Time. CC recipients follow the saved existing reminder rules.</p>
           </div>
           <span id="settingsStatus">Not loaded.</span>
         </div>
@@ -76,7 +76,7 @@
         <div class="settings-grid">
           <label>
             Reminder Enabled
-            <select id="reminderEnabled" disabled>
+            <select id="reminderEnabled">
               <option value="true">Enabled</option>
               <option value="false">Disabled</option>
             </select>
@@ -84,12 +84,12 @@
 
           <label>
             Reminder Time CST/CDT
-            <input id="reminderTime" type="time" value="16:55" disabled />
+            <input id="reminderTime" type="time" value="16:55" />
           </label>
 
           <label class="wide">
             CC Recipients
-            <textarea id="ccRecipients" rows="3" placeholder="Managed by notification service" disabled></textarea>
+            <textarea id="ccRecipients" rows="3" placeholder="Additional CC recipients (comma separated)"></textarea>
           </label>
         </div>
       </section>
@@ -161,7 +161,7 @@
         <button id="saveSettingsBtn" class="btn-primary">Save Settings</button>
         <button id="refreshAgentsBtn" class="btn-secondary">Refresh Logged-In Agents</button>
         <button id="runAutoLogoutNowBtn" class="btn-secondary">Run Auto-Signout Now</button>
-        <button id="sendTestReminderBtn" class="btn-secondary">Reminder Info</button>
+        <button id="sendTestReminderBtn" class="btn-secondary">Send Test Reminder</button>
       </section>
 
       <div id="actionMessage" class="action-message hidden"></div>

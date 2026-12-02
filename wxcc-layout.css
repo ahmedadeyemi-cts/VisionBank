@@ -37,7 +37,7 @@ body.wxcc-layout.wallboard-mode .wxcc-pinned-header{display:none}
 .wxcc-layout .wxcc-comparison th button:focus-visible{outline:2px solid #185342;outline-offset:-2px}
 .wxcc-layout .wxcc-comparison td{white-space:normal;font-weight:400;font-variant-numeric:tabular-nums}
 .wxcc-layout .wxcc-comparison td:first-child{white-space:pre-line;text-align:left;line-height:1.45}
-.wxcc-layout .wxcc-comparison tr> :nth-child(6),.wxcc-layout .wxcc-comparison tr> :nth-child(10){border-left:2px solid #bdcfc7}
+.wxcc-layout .wxcc-comparison tr> :nth-child(6){border-left:2px solid #bdcfc7}
 .wxcc-layout .wxcc-comparison tbody tr:nth-child(even) td:not([data-state]):not(.vb-channel-cell){background:#f3f7f5}
 .wxcc-layout .wxcc-comparison tbody tr:hover td:not([data-state]):not(.vb-channel-cell){background:#e5f1ec}
 .wxcc-layout .wxcc-comparison #chat-agents-body .vb-channel-cell{min-width:0;max-width:none}

@@ -1,6 +1,16 @@
 # VisionBank migration: Webex Calling CEG voicemail group (9999)
 
-Status: **Webex 9999 source deployed for manual portal viewing and Send Email; scheduled reporting still uses legacy source** (2026-12-02). The authenticated end-to-end email delivery test requires an authorized portal Send Email action and recipient confirmation.
+Status: **PRODUCTION WEBEX CUTOVER DEPLOYED for manual portal, Send Email, and scheduled daily/monthly reports** (2026-12-02). Internal voicemail cleanup remains dry-run only; authenticated PDF email delivery has not yet been verified by the recipient.
+
+## Production completion — Webex only (2026-12-02)
+- Current active Cloudflare Worker version: `ac8bbf33-8b5c-4870-9c4b-693e49d4078d`; immediate rollback baseline: `f9dac6ab-4a13-4131-af3b-cc0afdd8e02b`.
+- `GET /api/voicemails/report`: always queries Webex CEG Voicemail extension 9999 for all ranges; no legacy report source fallback.
+- `POST /api/voicemails/send-daily`: always queries Webex CEG 9999 and reuses the existing PDF/CSV and email functions; no legacy report source fallback.
+- `sendScheduledVoicemailReport()`: now always queries Webex CEG 9999. Existing saved schedules, time windows, four recipients, PDF and CSV settings are unchanged.
+- Webex empty mailbox response 204 is treated as an empty inventory rather than a fatal exception; other non-OK responses fail closed.
+- Frontend continues to request `source=webex` (redundant but harmless). No Cloudflare deletion trigger was added.
+- Verifications: deployed 25 modules, 41 bindings, 12 secrets; local syntax test and Webex fixture mapping passed; pre/post network route statuses equal. Remote requests still return 403 access restriction, so authenticated end-to-end PDF email delivery remains unconfirmed.
+- Webex currently exposes voicemail-group records for 9999; metadata beyond retained voicemail may not remain available after a later cleanup. A separate reporting archive is advisable before enabling mailbox deletions.
 
 ## Live manual reporting release (2026-12-02)
 - Cloudflare `visionbank-security` active version: `f9dac6ab-4a13-4131-af3b-cc0afdd8e02b`; baseline `b79e1406-8dbe-427a-b159-077872c23638` retained for rollback.

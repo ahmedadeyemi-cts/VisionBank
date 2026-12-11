@@ -311,6 +311,7 @@
         row.ani,
         row.dnis,
         row.agentName,
+        row.wrapupReason,
         row.transferredTo,
         row.startTimeCentral,
         row.endTimeCentral
@@ -320,6 +321,7 @@
     return [
       row.ani,
       row.dnis,
+      row.internalCaller === true ? 'Internal' : '',
       row.abandonmentStage,
       row.startTimeCentral,
       row.agentName,
@@ -370,12 +372,23 @@
     });
   }
 
+  function renderWrapup(reason) {
+    const label = String(reason || "").trim();
+    if (!label) return "Not reported";
+    const code = label.toLowerCase().replace(/[–—]/g, "-");
+    let category = "";
+    if (/^priority(?:\s|[-._]|$)/.test(code) || ["ach fraud", "card fraud", "wire", "contact info change", "ib & digital wallet enrollment", "dc limit, velocity, travel"].includes(code)) category = "priority";
+    else if (/^routine(?:\s|[-._]|$)/.test(code) || ["account inquiry", "branch request", "funds transfer", "ib unlock - password help"].includes(code)) category = "routine";
+    return category ? `<span class="vb-call-badge vb-call-${category}">${html(label)}</span>` : html(label);
+  }
+
   function renderAnsweredRow(row) {
     return `
       <tr>
         <td>${html(row.ani || "-")}</td>
         <td>${html(row.dnis || "-")}</td>
         <td>${html(row.agentName || "-")}</td>
+        <td>${renderWrapup(row.wrapupReason)}</td>
         <td>${html(row.startTimeCentral || "-")}</td>
         <td>${html(row.endTimeCentral || "-")}</td>
         <td>${html(displayedDuration(row.ivrQueueTime))}</td>
@@ -396,7 +409,7 @@
     return `
       <tr class="vb-followup-row vb-followup-row-${html(code)}">
         <td><span class="vb-followup-status vb-followup-status-${html(code)}" title="${html(title)}">${html(row.followupLabel || followupLabel(code))}</span></td>
-        <td>${html(row.ani || "-")}</td>
+        <td>${html(row.ani || "-")} ${row.internalCaller === true ? '<span class="vb-call-badge vb-call-internal">Internal</span>' : ""}</td>
         <td>${html(row.startTimeCentral || "-")}</td>
         <td>${html(displayedDuration(row.totalCallDuration))}</td>
         <td>${html(displayedDuration(row.totalIvrQueueDuration))}</td>
@@ -416,7 +429,7 @@
     if(exportButton)exportButton.disabled=!reportCurrent();
     if(!reportCurrent()){
       const body=byId(kind==='answered'?'answeredCallsBody':'abandonedCallsBody');
-      if(body)body.innerHTML=`<tr><td colspan="${kind==='answered'?10:12}" class="report-empty">${window.VB_SECURITY?.allowed!==true?'Reporting access is not approved.':'Report is loading, stale, or unavailable. Retrying automatically; no zero totals are inferred.'}</td></tr>`;
+      if(body)body.innerHTML=`<tr><td colspan="${kind==='answered'?11:12}" class="report-empty">${window.VB_SECURITY?.allowed!==true?'Reporting access is not approved.':'Report is loading, stale, or unavailable. Retrying automatically; no zero totals are inferred.'}</td></tr>`;
       for(const suffix of ['PrevPage','NextPage']){const b=byId(kind+suffix);if(b)b.disabled=true;}
       setText(kind+'RecordCount','Not reported');setText(kind+'PageStatus','Not reported');
       if(kind==='abandoned'){
@@ -432,7 +445,7 @@
 
     const start = (state.page - 1) * REPORT_PAGE_SIZE;
     const pageRows = state.filtered.slice(start, start + REPORT_PAGE_SIZE);
-    const colspan = kind === "answered" ? 10 : 12;
+    const colspan = kind === "answered" ? 11 : 12;
 
     if (!pageRows.length) {
       const filtered = getSearchValue(kind) || (kind === "abandoned" && getFollowupFilter() !== "all");
@@ -487,7 +500,7 @@
     const body = byId(kind === "answered" ? "answeredCallsBody" : "abandonedCallsBody");
     if (!body) return;
     if (kind === "abandoned") window.VB_ABANDONED_SELECTION?.invalidate(message);
-    const colspan = kind === "answered" ? 10 : 12;
+    const colspan = kind === "answered" ? 11 : 12;
     body.innerHTML = `<tr><td colspan="${colspan}" class="loading">${html(message)}</td></tr>`;
     if (kind === "abandoned") renderFollowupSummary();
   }
@@ -840,6 +853,7 @@
       "Customer Number (ANI)",
       "Called Number (DNIS)",
       "Agent Name",
+      "Wrap-up Reason",
       "Start Time (CST/CDT)",
       "End Time (CST/CDT)",
       "IVR / Queue Time",
@@ -852,6 +866,7 @@
       row.ani || "-",
       row.dnis || "-",
       row.agentName || "-",
+      row.wrapupReason || "Not reported",
       row.startTimeCentral || "-",
       row.endTimeCentral || "-",
       displayedDuration(row.ivrQueueTime),
@@ -869,6 +884,7 @@
     applyFilterSort("abandoned");
     const headers = [
       "ANI",
+      "Caller designation",
       "Called Number (DNIS)",
       "Start Time (CST/CDT)",
       "Total Call Duration",
@@ -883,6 +899,7 @@
     ];
     const rows = states.abandoned.filtered.map(row => [
       row.ani || "-",
+      row.internalCaller === true ? "Internal" : "",
       row.dnis || "-",
       row.startTimeCentral || "-",
       displayedDuration(row.totalCallDuration),

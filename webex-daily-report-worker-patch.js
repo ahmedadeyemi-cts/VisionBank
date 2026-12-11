@@ -28,6 +28,29 @@ function webexReportNumber(value) {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
+// Exact caller identity: short extensions and full public numbers have distinct keys.
+function webexReportCallerKey(value) {
+  const number = String(value ?? "").trim();
+  if (!/^\+?[\d ()\-.]+$/.test(number)) return "";
+  const digits = number.replace(/\D/g, "");
+  if (/^\d{4}$/.test(number)) return "ext:" + number;
+  if (/^\d{10}$/.test(digits) && !number.startsWith("+")) return "tel:1" + digits;
+  if (/^1\d{10}$/.test(digits) || (number.startsWith("+") && /^[1-9]\d{6,14}$/.test(digits))) return "tel:" + digits;
+  return "";
+}
+
+function webexReportInternalCallers(contacts) {
+  const result = new Set();
+  for (const contact of contacts) {
+    if (contact?.internalCaller !== true) continue;
+    for (const number of [contact.phone, contact.extension]) {
+      const key = webexReportCallerKey(number);
+      if (key) result.add(key);
+    }
+  }
+  return result;
+}
+
 function webexReportEpoch(value) {
   const n = Number(value || 0);
   if (!Number.isFinite(n) || n <= 0) return 0;
@@ -377,6 +400,7 @@ function buildWebexDailyReportPayload(tasks, taskLegs, carTasks, now = Date.now(
 
       answeredCalls.push({
         contactId,
+        wrapupReason: webexReportText(task.lastWrapupCodeName) || null,
         ani: webexReportText(task?.origin) || "-",
         dnis: webexReportText(task?.destination) || "-",
         agentName: answerContext.agentName || "-",
@@ -522,6 +546,7 @@ async function fetchWebexDailyReportTasks(env, from, to) {
             queueTransferToQueueCount
             transferInToEPCount
             transferEpDN
+            lastWrapupCodeName
             firstQueueName
             lastQueue { id name duration }
             lastAgent { id name signInId sessionId phoneNumber }
@@ -677,6 +702,17 @@ async function buildWebexDailyReportData(env, force = false) {
 
     const data = buildWebexDailyReportPayload(tasks, taskLegs, carTasks, now, dayStartEpoch);
 
+    if (data.abandonedCalls.length) {
+      try {
+        const contacts = await env.DIRECTORY_KV.get("visionbank-directory", "json");
+        if (!Array.isArray(contacts)) throw Error("Directory unavailable");
+        const internal = webexReportInternalCallers(contacts);
+        for (const row of data.abandonedCalls) row.internalCaller = internal.has(webexReportCallerKey(row.ani));
+      } catch {
+        // A directory outage must not discard call records or imply an external caller.
+        data.diagnostics.internalCallerLookup = "unavailable";
+      }
+    }
     webexDailyReportCache = {
       dayStartEpoch,
       expiresAt: now + WEBEX_DAILY_REPORT_CACHE_MS,

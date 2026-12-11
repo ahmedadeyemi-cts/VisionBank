@@ -17,6 +17,18 @@ export class DirectoryStore {
     await this.env.DIRECTORY_KV.put(DIRECTORY_KEY,JSON.stringify(state.contacts));
     await storage.put('legacy-cleanup-20261015',{completedAt:Date.now(),removed:clean.removed});
    }
+   // Initialize the directory once. A later manual opt-out survives reads and syncs.
+   if(!state.internalCallerDefaults){
+    await storage.put('directory-backup:'+state.revision,state);
+    const contacts=state.contacts.map(contact=>({...contact,internalCaller:true}));
+    state={...state,contacts,revision:state.revision+1,internalCallerDefaults:'pending-mirror'};
+    await storage.put('directory-state',state);
+   }
+   if(state.internalCallerDefaults==='pending-mirror'){
+    await this.env.DIRECTORY_KV.put(DIRECTORY_KEY,JSON.stringify(state.contacts));
+    state={...state,internalCallerDefaults:'done'};
+    await storage.put('directory-state',state);
+   }
    const path=new URL(request.url).pathname;
    if(request.method==='GET'&&path==='/directory/get')return Response.json({success:true,...state,count:state.contacts.length});
    if(request.method!=='POST')return Response.json({error:'method-not-allowed'},{status:405});

@@ -58,7 +58,7 @@ export function planSync(contacts,sources){
  const result=rows.filter(Boolean),represented=new Set(result.map(r=>r.webexDirectoryId).filter(Boolean));
  for(const s of sources){
   if(represented.has(s.id)||counts.has(s.id)||blocked.has(s.id)||!s.name||(!s.phone&&!s.extension)||protectedEntry(s)||excludedEntry(s))continue;
-  const next={webexDirectoryId:s.id,name:s.name,firstName:s.firstName||s.name.split(' ')[0],lastName:s.lastName||((s.type==='PLACE')?s.name.split(' ').slice(1).join(' '):''),phone:s.phone||'',extension:s.extension||'',email:s.email||'',location:s.location||'',notes:s.location?'Location: '+s.location:''};
+  const next={internalCaller:true,webexDirectoryId:s.id,name:s.name,firstName:s.firstName||s.name.split(' ')[0],lastName:s.lastName||((s.type==='PLACE')?s.name.split(' ').slice(1).join(' '):''),phone:s.phone||'',extension:s.extension||'',email:s.email||'',location:s.location||'',notes:s.location?'Location: '+s.location:''};
   result.push(next);added.push(s.id);represented.add(s.id);
  }
  return {rows:result,added,excluded,changes,deleted,matched,protectedCount,unmatched,ambiguous};

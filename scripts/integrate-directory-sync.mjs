@@ -10,7 +10,7 @@ export function integrate(source){
  s=functionReplace(s,'loadDirectoryContacts',`async function loadDirectoryContacts(env) {return (await vbDirectoryStoreRequest(env,'get')).contacts;}`);
  s=functionReplace(s,'handleGetDirectory',`async function handleGetDirectory(request,env,cors){const access=await checkAccess(request,env);if(!access.allowed)return json({error:'access-denied'},cors,403);return json(await vbDirectoryStoreRequest(env,'get'),cors);}`);
  // Retain the existing sanitization and access check on manual saves.
- s=replace(s,'          firstName,\n          lastName,','          internalCaller:c.internalCaller === true,\n          webexDirectoryId:typeof c.webexDirectoryId === "string" ? c.webexDirectoryId.slice(0,300) : undefined,\n          firstName,\n          lastName,');
+ s=replace(s,'          firstName,\n          lastName,','          internalCaller:c.internalCaller !== false,\n          webexDirectoryId:typeof c.webexDirectoryId === "string" ? c.webexDirectoryId.slice(0,300) : undefined,\n          firstName,\n          lastName,');
  s=replace(s,'  await env.DIRECTORY_KV.put(\n    DIRECTORY_KEY,\n    JSON.stringify(contacts)\n  );\n\n  return json({\n    success: true,\n    count: contacts.length,\n    contacts\n  }, cors);',`  try{return json(await vbDirectoryStoreRequest(env,'save',{contacts,revision:body.revision}),cors);}catch(e){return json({error:e.message},cors,e.status||503);}`);
  return s+`\n// VB_DIRECTORY_SYNC_V1\nimport {CRON as VB_DIRECTORY_CRON,runDirectorySync as vbRunDirectorySync,initializeDirectorySync as vbInitializeDirectorySync,storeRequest as vbDirectoryStoreRequest} from './directory-sync/sync.mjs';\n`;
 }

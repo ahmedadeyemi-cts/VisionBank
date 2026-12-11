@@ -59,7 +59,7 @@ test('wrap-up uses the saved task reason, and unset reasons stay unknown',()=>{
  assert.equal(payload(handled,[]).answeredCalls[0].wrapupReason,null);
 });
 test('internal callers use selected directory entries and exact ANI identities',()=>{
- const keys=c.webexReportInternalCallers([{internalCaller:true,phone:'515-555-1234',extension:'1234'},{phone:'515-555-9876'}]);
+ const keys=c.webexReportInternalCallers([{phone:'515-555-1234',extension:'1234'},{internalCaller:false,phone:'515-555-9876'}]);
  for(const v of ['+15155551234','1234'])assert.ok(keys.has(c.webexReportCallerKey(v)));
  for(const v of ['+13105551234','5155559876','anonymous',''])assert.equal(keys.has(c.webexReportCallerKey(v)),false);
 });

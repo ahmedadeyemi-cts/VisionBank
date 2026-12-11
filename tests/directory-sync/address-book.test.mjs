@@ -45,7 +45,9 @@ test('lease prevents overlap, fences stale writers and retains successful status
  assert.equal((await h.call('address-book/begin')).acquired,false);
  await assert.rejects(h.call('address-book/finish',{token:'wrong',status:{state:'ready'},managed:{}}));
  await h.call('address-book/finish',{token:a.token,status:{state:'ready',completedAt:100},managed:{}});
- await h.call('save',{contacts:[{...contact,notes:'edit'}],revision:1});
+ await h.call('save',{contacts:[{...contact,notes:'edit',internalCaller:false}],revision:2});
+ await h.call('address-book/begin');
+ assert.equal(h.data.get('directory-state').contacts[0].internalCaller,false);
  assert.equal(h.data.get('directory-state').addressBookSync.completedAt,100);
 });
 test('bulk partial failures are recorded independently of directory success and successes checkpointed',async()=>{

@@ -702,17 +702,6 @@ async function buildWebexDailyReportData(env, force = false) {
 
     const data = buildWebexDailyReportPayload(tasks, taskLegs, carTasks, now, dayStartEpoch);
 
-    if (data.abandonedCalls.length) {
-      try {
-        const contacts = await env.DIRECTORY_KV.get("visionbank-directory", "json");
-        if (!Array.isArray(contacts)) throw Error("Directory unavailable");
-        const internal = webexReportInternalCallers(contacts);
-        for (const row of data.abandonedCalls) row.internalCaller = internal.has(webexReportCallerKey(row.ani));
-      } catch {
-        // A directory outage must not discard call records or imply an external caller.
-        data.diagnostics.internalCallerLookup = "unavailable";
-      }
-    }
     webexDailyReportCache = {
       dayStartEpoch,
       expiresAt: now + WEBEX_DAILY_REPORT_CACHE_MS,
@@ -742,7 +731,18 @@ async function handleWebexDailyReports(request, env, cors) {
     const url = new URL(request.url);
     const force = url.searchParams.get("refresh") === "1";
     const data = await buildWebexDailyReportData(env, force);
-    return json(data, cors);
+    if (!data.abandonedCalls?.length) return json(data, cors);
+    try {
+      const contacts = await env.DIRECTORY_KV.get("visionbank-directory", "json");
+      if (!Array.isArray(contacts)) throw Error("Directory unavailable");
+      const internal = webexReportInternalCallers(contacts);
+      const abandonedCalls = data.abandonedCalls.map(row => ({
+        ...row, internalCaller: internal.has(webexReportCallerKey(row.ani))
+      }));
+      return json({...data, abandonedCalls}, cors);
+    } catch {
+      return json({...data, diagnostics:{...data.diagnostics, internalCallerLookup:"unavailable"}}, cors);
+    }
   } catch (err) {
     console.error("handleWebexDailyReports failed:", err.message);
     console.error(err.stack || err);

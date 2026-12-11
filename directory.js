@@ -279,7 +279,7 @@ function renderDirectory() {
   <td><input class="cell-input contact-email" value="${escapeHtml(contact.email || "")}" placeholder="user@visionbank.com" /></td>
   <td><input class="cell-input contact-location" value="${escapeHtml(contact.location || "")}" placeholder="Location" /></td>
   <td><input class="cell-input contact-notes" value="${escapeHtml(contact.notes || "")}" placeholder="Optional" /></td>
-  <td><input type="checkbox" class="contact-internal" aria-label="Mark abandoned calls from ${escapeHtml(contact.name || 'this contact')} as internal" ${contact.internalCaller === true ? 'checked' : ''}></td>
+  <td><input type="checkbox" class="contact-internal" aria-label="Mark abandoned calls from ${escapeHtml(contact.name || 'this contact')} as internal" ${contact.internalCaller !== false ? 'checked' : ''}></td>
   <td><button class="btn-danger" type="button" data-directory-delete="${index}">Delete</button></td>
 </tr>
   `).join("");
@@ -361,7 +361,7 @@ function downloadCsv() {
   c.email || "",
   c.location || "",
   c.notes || "",
-  c.internalCaller === true ? "true" : "false"
+  c.internalCaller !== false ? "true" : "false"
 ]);
 
   const csv = [headers, ...rows]
@@ -404,6 +404,10 @@ uploadCsvInput?.addEventListener("change", async event => {
 
   const text = await file.text();
   const imported = parseCsv(text);
+  collectContactsFromTable();
+  const excluded = contacts.filter(contact => contact.internalCaller === false);
+  const excludedPhones = new Set(excluded.map(contact => onlyDigits(contact.phone).replace(/^1(?=\d{10}$)/, "")).filter(Boolean));
+  const excludedExtensions = new Set(excluded.map(contact => contact.extension).filter(Boolean));
   directoryDirty=true;
 
 contacts = imported
@@ -418,15 +422,18 @@ contacts = imported
       row.displayName ||
       `${firstName} ${lastName}`.trim();
 
+    const extension = onlyDigits(row.Extension || row.extension || row.Ext || row.ext || "");
+    const phone = onlyDigits(row.Phone || row.phone || row.CallerIdNumber || row.callerIdNumber || row.Number || row.number || "");
+    const designation = String(row.InternalCaller || "").trim();
     return {
       firstName,
       lastName,
       name,
-      extension: onlyDigits(row.Extension || row.extension || row.Ext || row.ext || ""),
-      phone: onlyDigits(row.Phone || row.phone || row.CallerIdNumber || row.callerIdNumber || row.Number || row.number || ""),
+      extension,
+      phone,
       email: row.Email || row.email || row.UserEmailAddress || row.userEmailAddress || "",
       location: row.Location || row.location || row.Department || row.department || "",
-      internalCaller: /^(true|yes|1)$/i.test(row.InternalCaller || ""),
+      internalCaller: designation ? /^(true|yes|1)$/i.test(designation) : !(excludedPhones.has(phone.replace(/^1(?=\d{10}$)/, "")) || excludedExtensions.has(extension)),
       notes: row.Notes || row.notes || ""
     };
   })

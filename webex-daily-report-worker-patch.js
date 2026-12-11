@@ -42,7 +42,7 @@ function webexReportCallerKey(value) {
 function webexReportInternalCallers(contacts) {
   const result = new Set();
   for (const contact of contacts) {
-    if (contact?.internalCaller !== true) continue;
+    if (!contact || contact.internalCaller === false) continue;
     for (const number of [contact.phone, contact.extension]) {
       const key = webexReportCallerKey(number);
       if (key) result.add(key);

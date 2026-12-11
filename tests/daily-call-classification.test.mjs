@@ -52,3 +52,14 @@ test('neighboring connected states do not count offer duration as talk duration'
  assert.equal(c.webexReportConnectedActivityDurationMs(events),15000);
  assert.equal(c.webexReportIsConnectedActivity(events[0]),false);
 });
+
+test('wrap-up uses the saved task reason, and unset reasons stay unknown',()=>{
+ const handled={...task(),isContactHandled:true,connectedCount:1,connectedDuration:3000};
+ assert.equal(payload({...handled,lastWrapupCodeName:'Priority - ACH Fraud'},[]).answeredCalls[0].wrapupReason,'Priority - ACH Fraud');
+ assert.equal(payload(handled,[]).answeredCalls[0].wrapupReason,null);
+});
+test('internal callers use selected directory entries and exact ANI identities',()=>{
+ const keys=c.webexReportInternalCallers([{internalCaller:true,phone:'515-555-1234',extension:'1234'},{phone:'515-555-9876'}]);
+ for(const v of ['+15155551234','1234'])assert.ok(keys.has(c.webexReportCallerKey(v)));
+ for(const v of ['+13105551234','5155559876','anonymous',''])assert.equal(keys.has(c.webexReportCallerKey(v)),false);
+});

@@ -404,3 +404,8 @@ body.enterprise-dark .vb-followup-status-outbound-attempt { background:#18334e; 
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.vb-call-badge { display:inline-block; padding:.15em .55em; border-radius:.5em; font-weight:600; }
+.vb-call-priority { color:#881825; background:#ffe0e3; }
+.vb-call-routine { color:#104782; background:#deedff; }
+.vb-call-internal { color:#155331; background:#ddf5e4; }

@@ -260,7 +260,7 @@ function renderDirectory() {
   if (!contacts.length) {
     directoryTableBody.innerHTML = `
   <tr class="empty-row">
-    <td colspan="9" class="empty-cell">
+    <td colspan="10" class="empty-cell">
       No contacts found. Add a contact or bulk upload a CSV.
     </td>
   </tr>
@@ -279,6 +279,7 @@ function renderDirectory() {
   <td><input class="cell-input contact-email" value="${escapeHtml(contact.email || "")}" placeholder="user@visionbank.com" /></td>
   <td><input class="cell-input contact-location" value="${escapeHtml(contact.location || "")}" placeholder="Location" /></td>
   <td><input class="cell-input contact-notes" value="${escapeHtml(contact.notes || "")}" placeholder="Optional" /></td>
+  <td><input type="checkbox" class="contact-internal" aria-label="Mark abandoned calls from ${escapeHtml(contact.name || 'this contact')} as internal" ${contact.internalCaller === true ? 'checked' : ''}></td>
   <td><button class="btn-danger" type="button" data-directory-delete="${index}">Delete</button></td>
 </tr>
   `).join("");
@@ -295,6 +296,7 @@ function collectContactsFromTable() {
     const displayName = row.querySelector(".contact-name")?.value.trim() || `${firstName} ${lastName}`.trim();
 
     return {
+      internalCaller: row.querySelector('.contact-internal').checked,
       webexDirectoryId:contacts[Number(row.dataset.index)]?.webexDirectoryId,
       firstName,
       lastName,
@@ -348,7 +350,7 @@ directoryTableBody?.addEventListener("click", event => {
 function downloadCsv() {
   collectContactsFromTable();
 
-  const headers = ["FirstName", "LastName", "Name", "Extension", "Phone", "Email", "Location", "Notes"];
+  const headers = ["FirstName", "LastName", "Name", "Extension", "Phone", "Email", "Location", "Notes", "InternalCaller"];
 
   const rows = contacts.map(c => [
   c.firstName || "",
@@ -358,7 +360,8 @@ function downloadCsv() {
   c.phone || "",
   c.email || "",
   c.location || "",
-  c.notes || ""
+  c.notes || "",
+  c.internalCaller === true ? "true" : "false"
 ]);
 
   const csv = [headers, ...rows]
@@ -423,6 +426,7 @@ contacts = imported
       phone: onlyDigits(row.Phone || row.phone || row.CallerIdNumber || row.callerIdNumber || row.Number || row.number || ""),
       email: row.Email || row.email || row.UserEmailAddress || row.userEmailAddress || "",
       location: row.Location || row.location || row.Department || row.department || "",
+      internalCaller: /^(true|yes|1)$/i.test(row.InternalCaller || ""),
       notes: row.Notes || row.notes || ""
     };
   })

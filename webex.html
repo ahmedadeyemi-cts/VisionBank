@@ -12,7 +12,7 @@
     <link rel="icon" type="image/png" href="assets/VisionBank-Logo.png" />
 
     <link rel="stylesheet" href="webex.css?v=20261013-loginfilter1" />
-    <link rel="stylesheet" href="webex-reports.css?v=20261211-call-badges" />
+    <link rel="stylesheet" href="webex-reports.css?v=20261214-answered" />
     <link rel="stylesheet" href="webex-chat.css?v=20260924-v2" />
     <link rel="stylesheet" href="webex-enterprise-analytics.css?v=20261013-enterprise4" />
 
@@ -737,7 +737,7 @@
           id="answeredCallsSearch"
           type="search"
           autocomplete="off"
-          placeholder="Search ANI, DNIS, agent name, or transfer destination"
+          placeholder="Search by number, agent, wrap-up reason, or transfer destination"
           aria-label="Search today's answered calls"
         />
       </label>
@@ -748,21 +748,19 @@
       <table id="answeredCallsTable" class="data-table daily-report-table">
         <thead>
           <tr>
-            <th data-sort="ani">Customer Number (ANI)</th>
-            <th data-sort="dnis">Called Number (DNIS)</th>
+            <th data-sort="ani">Customer Number</th>
             <th data-sort="agentName">Agent Name</th>
-            <th data-sort="wrapupReason">Wrap-up Reason</th>
-            <th data-sort="startEpoch">Start Time (CST/CDT)</th>
-            <th data-sort="endEpoch">End Time (CST/CDT)</th>
-            <th data-sort="ivrQueueMs">IVR / Queue Time</th>
+            <th data-sort="wrapupReason">Wrap Up Reason</th>
+            <th data-sort="startEpoch">Start Time</th>
+            <th data-sort="endEpoch">End Time</th>
+            <th data-sort="ivrQueueMs">IVR Queue</th>
             <th data-sort="talkMs">Talk Time</th>
-            <th data-sort="totalDurationMs">Total Call Duration</th>
             <th data-sort="transferred">Transferred</th>
-            <th data-sort="transferredTo">Transferred To</th>
+            <th data-sort="transferredTo">Transferred to</th>
           </tr>
         </thead>
         <tbody id="answeredCallsBody">
-          <tr><td colspan="11" class="loading">Loading today's answered calls…</td></tr>
+          <tr><td colspan="9" class="loading">Loading today's answered calls…</td></tr>
         </tbody>
       </table>
     </div>
@@ -939,7 +937,7 @@
 <script src="webex-report-health.js?v=20261001-completion-audit1"></script>
 <script src="webex-agent-performance.js?v=20261015-followup2"></script>
 <script src="webex.js?v=20261201-recovery"></script>
-<script src="webex-reports.js?v=20261211-call-badges"></script>
+<script src="webex-reports.js?v=20261214-answered"></script>
 <script src="webex-chat.js?v=20260924-v2"></script>
 <script src="webex-agent-indicators.js?v=20261201-recovery"></script>
 <script src="webex-channel-activity.js?v=20261019-capacity1"></script>

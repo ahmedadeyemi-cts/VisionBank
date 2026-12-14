@@ -388,10 +388,12 @@ body.enterprise-dark .vb-followup-status-outbound-attempt { background:#18334e; 
 #vbCallbackFollowupForm label { display:grid; gap:6px; }
 #vbCallbackFollowupForm input { padding:10px; width:100%; box-sizing:border-box; }
 
+#answeredCallsTable,
 #abandonedCallsTable {
   width: 100%;
   min-width: 0;
 }
+#answeredCallsTable th, #answeredCallsTable td,
 #abandonedCallsTable th, #abandonedCallsTable td {
   min-width: 0;
   padding: 6px 5px;

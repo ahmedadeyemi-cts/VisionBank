@@ -3,7 +3,7 @@
   'use strict';
   const DEFAULTS=Object.freeze({enabled:true,animate:true,graceSeconds:60,loginReasonName:'Logged In',loginReasonId:''});
   const CATEGORIES=new Set(['available','engaged','wrapup','idle','unknown','offered']);
-  const recent=(stamp,now)=>Number.isFinite(stamp)&&now-stamp>=0&&now-stamp<45000;
+  const recent=(stamp,now)=>Number.isFinite(stamp)&&now-stamp>=-5000&&now-stamp<45000;
   const text=v=>typeof v==='string'?v.trim():'';
   function settings(v={}) {
     return {...DEFAULTS,enabled:typeof v.enabled==='boolean'?v.enabled:true,animate:typeof v.animate==='boolean'?v.animate:true,
@@ -43,6 +43,31 @@
     }};
   }
   const duration=ms=>[Math.floor(ms/3600000),Math.floor(ms/60000)%60,Math.floor(ms/1000)%60].map(x=>String(x).padStart(2,'0')).join(':');
+  // Bridge brief gaps in a single session. Repainting cannot renew an observation.
+  const lastStates=new Map();
+  function displayState(agent,presentation,dashboard,liveReport,now) {
+    const state=stateFor(agent,presentation,dashboard,liveReport,now);
+    const id=agent?.agentId,session=text(agent?.sessionId);
+    if(!id||!session||!recent(dashboard?.generatedAtEpoch,now)){
+      lastStates.delete(id);
+      return state;
+    }
+    if(state.category!=='unknown'&&state.label!=='Not reported'){
+      const observedAt=Math.min(now,agent.stateIndicator.observedAt,dashboard.generatedAtEpoch);
+      const previous=lastStates.get(id);
+      if(previous?.session!==session||previous.stamp!==agent.stateIndicator.observedAt||
+          previous.label!==state.label||previous.category!==state.category){
+        lastStates.set(id,{session,observedAt,stamp:agent.stateIndicator.observedAt,label:state.label,category:state.category});
+      }
+      return state;
+    }
+    const previous=lastStates.get(id);
+    if(previous?.session===session&&now>=previous.observedAt&&now-previous.observedAt<8000){
+      return {...state,label:previous.label,category:previous.category,held:true,login:false,due:false,key:null};
+    }
+    lastStates.delete(id);
+    return state;
+  }
   let cueStore=null;
   function decorate(presentation,dashboard,liveReport) {
     if(!root.document)return;
@@ -51,15 +76,18 @@
     const reduced=Boolean(root.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
     const byId=new Map((presentation?.rows||[]).map(a=>[String(a.agentId),a]));
     const agents=new Map((dashboard?.agents||[]).map(a=>[String(a.agentId),a]));
+    for(const [id,previous] of lastStates){
+      if(text(agents.get(String(id))?.sessionId)!==previous.session)lastStates.delete(id);
+    }
     for(const tr of root.document.querySelectorAll('#agent-body tr[data-vb-agent-id],#chat-agents-body tr[data-vb-agent-id]')) {
       const id=tr.dataset.vbAgentId,a=agents.get(id),p=byId.get(id);
       const cell=tr.closest('tbody').id==='agent-body'?tr.querySelector('.availability-cell'):(tr.querySelector('[data-vb-overall-state]')||tr.children[2]);if(!cell)continue;
-      const state=stateFor(a,p,dashboard,liveReport,now);
+      const state=displayState(a,p,dashboard,liveReport,now);
       cell.dataset.vbState=state.category;cell.dataset.state=state.category;cell.dataset.vbIndicator='true';
       cell.classList.remove('vb-login-cue');cell.style.removeProperty('animation-delay');cell.textContent=state.label;
-      cell.title=state.category==='unknown'?'Current state was not reported.':'Reported agent state: '+state.label;
+      cell.title=state.held?'Last reported state while refreshing':state.category==='unknown'?'Current state was not reported.':'Reported agent state: '+state.label;
       const recovery=dashboard?.settings?.postCallRecovery, indicator=a?.stateIndicator;
-      if(recovery?.enabled && state.category==='idle' && indicator?.idleVerified && text(indicator.idleReason?.name).toLowerCase()==='recovery time' && indicator.stateStartedAt>0 && indicator.stateStartedAt<=now){
+      if(!state.held && recovery?.enabled && state.category==='idle' && indicator?.idleVerified && text(indicator.idleReason?.name).toLowerCase()==='recovery time' && indicator.stateStartedAt>0 && indicator.stateStartedAt<=now){
         const line=root.document.createElement('small');line.className='vb-login-notice';
         const remaining=indicator.stateStartedAt+recovery.seconds*1000-now;
         line.textContent=remaining>0?'Remaining · '+duration(Math.ceil(remaining/1000)*1000):'Awaiting Webex state update';

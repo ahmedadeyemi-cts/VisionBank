@@ -458,10 +458,72 @@
       nextChatAttempt[view]=Date.now()+Math.max(retryMs,Math.min(60000,5000*2**Math.min(4,chatRefreshFailures[view]-1)));
     }finally{clearTimeout(timeout);render();}
   }
+  let agentRequest = null;
+  let nextAgentCheck = 0;
+  let latestAgents = null;
+
+  function applyAgentSnapshot(report) {
+    if (!report || !latestAgents || latestAgents.generatedAtEpoch <= report.generatedAtEpoch) return report;
+    // A late full report must not roll a newer agent observation back, or inherit its timestamp.
+    const updates = new Map(latestAgents.agents.map(a => [a.agentId, a]));
+    const agents = report.agents.map(agent => {
+      const update = updates.get(agent.agentId);
+      if (!agent.sessionId || update?.sessionId !== agent.sessionId) return agent;
+      return {...agent, ...update};
+    });
+    return {...report, agents};
+  }
+
+  async function refreshAgentStates(now) {
+    if (!approved() || document.hidden || agentRequest || now < nextAgentCheck || !base?.agents?.length || !fresh(base.generatedAtEpoch,45000)) return;
+    const newest = Math.max(base.generatedAtEpoch, latestAgents?.generatedAtEpoch || 0);
+    if (now - newest < 3500) return;
+    nextAgentCheck = now + 3000;
+    const controller = new AbortController();
+    agentRequest = controller;
+    const timeout = setTimeout(() => controller.abort(), 9000);
+    try {
+      const response = await fetch(origin+'/api/webex/agents?view=state', {
+        cache:'no-store', credentials:'omit', signal:controller.signal
+      });
+      if (!approved() || agentRequest !== controller) return;
+      if (response.status === 401 || response.status === 403) {
+        latestAgents = base = null;
+        resumeUntil = 0;
+        render();
+        return;
+      }
+      if (!response.ok) {
+        const retry = Number(response.headers.get('Retry-After')) || 5;
+        nextAgentCheck = Date.now() + Math.max(3, retry) * 1000;
+        return;
+      }
+      const data = await response.json();
+      if (!approved() || document.hidden || agentRequest !== controller || !base ||
+          data.success !== true || data.view !== 'state' || !Array.isArray(data.agents) || !fresh(data.generatedAtEpoch, 10000) ||
+          data.generatedAtEpoch <= Math.max(newest, base.generatedAtEpoch)) return;
+      latestAgents = data;
+      base = applyAgentSnapshot(base);
+      render();
+    } catch {
+      nextAgentCheck = Date.now() + 5000;
+    } finally {
+      clearTimeout(timeout);
+      if (agentRequest === controller) agentRequest = null;
+    }
+  }
+
+  function clearAgentStates() {
+    agentRequest?.abort();
+    agentRequest = latestAgents = null;
+    nextAgentCheck = 0;
+  }
+
   function tick() {
-    if(!approved()){live=null;daily=null;customerNames.clear();namesController?.abort();render();return;}
+    if(!approved()){clearAgentStates();base=null;live=null;daily=null;customerNames.clear();namesController?.abort();render();return;}
     if(document.hidden)return;
     const now=Date.now();
+    void refreshAgentStates(now);
     if(!inLive&&now>=nextChatAttempt.live){lastLiveAttempt=now;inLive=request('live').finally(()=>{inLive=null;});}
     if(!inDaily&&now>=nextChatAttempt.daily){lastDailyAttempt=now;inDaily=request('daily').finally(()=>{inDaily=null;});}
     if(tables.has('chat-handled'))void requestCustomerNames();
@@ -469,7 +531,26 @@
   }
   if(typeof fetchWebexDashboard==='function') {
     const retained=fetchWebexDashboard;
-    fetchWebexDashboard=async function(...args){try{const data=await retained(...args);if(approved()){base=data;if(started)render();}return data;}catch(error){if([401,403].includes(error?.httpStatus)){base=null;resumeUntil=0;hadVisibleSnapshot=false;render();}throw error;}};
+    fetchWebexDashboard = async function(...args) {
+      try {
+        const data = await retained(...args);
+        if (approved() && (!base || data.generatedAtEpoch >= base.generatedAtEpoch)) {
+          if (latestAgents && data.generatedAtEpoch >= latestAgents.generatedAtEpoch) latestAgents = null;
+          base = applyAgentSnapshot(data);
+          if (started) render();
+        }
+        return data;
+      } catch (error) {
+        if ([401,403].includes(error?.httpStatus)) {
+          clearAgentStates();
+          base = null;
+          resumeUntil = 0;
+          hadVisibleSnapshot = false;
+          render();
+        }
+        throw error;
+      }
+    };
   }
   if(typeof loadQueueStatus==='function') {
     const retained=loadQueueStatus;

@@ -386,14 +386,12 @@
     return `
       <tr>
         <td>${html(row.ani || "-")}</td>
-        <td>${html(row.dnis || "-")}</td>
         <td>${html(row.agentName || "-")}</td>
         <td>${renderWrapup(row.wrapupReason)}</td>
         <td>${html(row.startTimeCentral || "-")}</td>
         <td>${html(row.endTimeCentral || "-")}</td>
         <td>${html(displayedDuration(row.ivrQueueTime))}</td>
         <td>${html(displayedDuration(row.talkTime))}</td>
-        <td>${html(displayedDuration(row.totalCallDuration))}</td>
         <td>${row.transferred===true ? "Yes" : row.transferred===false ? "No" : "Not reported"}</td>
         <td>${html(row.transferred ? (row.transferredTo || "Not provided by Webex") : "-")}</td>
       </tr>`;
@@ -429,7 +427,7 @@
     if(exportButton)exportButton.disabled=!reportCurrent();
     if(!reportCurrent()){
       const body=byId(kind==='answered'?'answeredCallsBody':'abandonedCallsBody');
-      if(body)body.innerHTML=`<tr><td colspan="${kind==='answered'?11:12}" class="report-empty">${window.VB_SECURITY?.allowed!==true?'Reporting access is not approved.':'Report is loading, stale, or unavailable. Retrying automatically; no zero totals are inferred.'}</td></tr>`;
+      if(body)body.innerHTML=`<tr><td colspan="${kind==='answered'?9:12}" class="report-empty">${window.VB_SECURITY?.allowed!==true?'Reporting access is not approved.':'Report is loading, stale, or unavailable. Retrying automatically; no zero totals are inferred.'}</td></tr>`;
       for(const suffix of ['PrevPage','NextPage']){const b=byId(kind+suffix);if(b)b.disabled=true;}
       setText(kind+'RecordCount','Not reported');setText(kind+'PageStatus','Not reported');
       if(kind==='abandoned'){
@@ -445,7 +443,7 @@
 
     const start = (state.page - 1) * REPORT_PAGE_SIZE;
     const pageRows = state.filtered.slice(start, start + REPORT_PAGE_SIZE);
-    const colspan = kind === "answered" ? 11 : 12;
+    const colspan = kind === "answered" ? 9 : 12;
 
     if (!pageRows.length) {
       const filtered = getSearchValue(kind) || (kind === "abandoned" && getFollowupFilter() !== "all");
@@ -500,7 +498,7 @@
     const body = byId(kind === "answered" ? "answeredCallsBody" : "abandonedCallsBody");
     if (!body) return;
     if (kind === "abandoned") window.VB_ABANDONED_SELECTION?.invalidate(message);
-    const colspan = kind === "answered" ? 11 : 12;
+    const colspan = kind === "answered" ? 9 : 12;
     body.innerHTML = `<tr><td colspan="${colspan}" class="loading">${html(message)}</td></tr>`;
     if (kind === "abandoned") renderFollowupSummary();
   }

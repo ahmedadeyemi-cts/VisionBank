@@ -39,3 +39,33 @@ test('CSS motion is finite and honors reduced motion',()=>{const css=code('webex
 function luminance(hex){const v=hex.match(/[0-9a-f]{2}/gi).map(x=>parseInt(x,16)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return .2126*v[0]+.7152*v[1]+.0722*v[2];}
 for(const[b,f]of [['2ecc71','111827'],['d92d20','ffffff'],['facc15','111827'],['fb923c','111827'],['6b7280','ffffff'],['7dd3fc','111827']])test('Contrast >=4.5 '+b,()=>{const a=luminance(b),z=luminance(f);assert((Math.max(a,z)+.05)/(Math.min(a,z)+.05)>=4.5);});
 test('Indicator assets load once and before integrated rendering',()=>{const h=code('webex.html');assert.equal((h.match(/src="webex-agent-indicators.js/g)||[]).length,1);assert.equal((h.match(/href="webex-agent-indicators.css/g)||[]).length,1);assert(h.indexOf('src="webex-agent-indicators.js')<h.indexOf('src="webex-integrated-chat.js'));assert(h.includes('id="agentIndicatorSettings"'));});
+
+test('Agent badge tolerates the same five seconds of clock skew as the phone icon',()=>{
+  const a=agent(session('available'));
+  assert.equal(state(a,noWork,dash,live,now-1000).category,'available');
+  assert.equal(state(a,noWork,dash,live,now-5001).category,'unknown');
+});
+
+test('Badge holds a brief gap only within the same session and expires without renewal',()=>{
+  let clock=now;
+  const cell={dataset:{},classList:{remove(){}},style:{removeProperty(){}}};
+  const tr={dataset:{vbAgentId:'test-agent'},closest:()=>({id:'agent-body'}),querySelector:()=>cell};
+  const view=vm.createContext({Date:{now:()=>clock},document:{addEventListener(){},querySelectorAll:()=>[tr]}});
+  vm.runInContext(code('webex-agent-indicators.js'),view);
+  const show=(a,ms)=>{
+    clock=now+ms;
+    view.VB_AGENT_INDICATORS.decorate({rows:[]},a?{...dash,agents:[a]}:null,null);
+    return cell.textContent;
+  };
+  const available=agent(session('available')),gap=agent(session('unexpected-state'));
+  assert.equal(show(available,0),'Available');
+  assert.equal(show(gap,3000),'Available');
+  assert.equal(show(gap,7000),'Available');
+  assert.equal(show(gap,8000),'Not reported');
+  assert.equal(show(available,0),'Available');
+  assert.equal(show(agent(session('connected')),1000),'Engaged');
+  assert.equal(show({...gap,sessionId:'next'},2000),'Not reported');
+  show(available,0);
+  assert.equal(show(null,1000),'Not reported');
+  assert.equal(show(gap,2000),'Not reported');
+});

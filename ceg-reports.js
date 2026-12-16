@@ -1,5 +1,5 @@
-import {COLS,NOTES,display,attachment} from './ceg-reporting/exports.mjs?v=2';
-import {central,addDays} from './ceg-reporting/metrics.mjs?v=2';
+import {COLS,NOTES,display,attachment} from './ceg-reporting/exports.mjs?v=3';
+import {central,addDays,deliveryPeriod,deliveryPeriodLabel} from './ceg-reporting/metrics.mjs?v=3';
 const $=id=>document.getElementById(id),base=window.VBPortalSession.workerOrigin+'/api/webex/ceg-report';let loaded=null,selection=null;
 const today=central(Date.now()).date;$('from').value=$('to').value=addDays(today,-1);$('from').max=$('to').max=today;
 function setStatus(id,text,error=false){const el=$(id);el.textContent=text;el.className=error?'error':'';}
@@ -19,7 +19,7 @@ async function run(){const p=params();setStatus('status','Loading Webex and call
 $('filters').addEventListener('submit',e=>{e.preventDefault();run();});
 for(const f of ['pdf','xlsx'])$(f).addEventListener('click',()=>{if(!loaded)return;try{const file=attachment(loaded,f),url=URL.createObjectURL(new Blob([file.bytes],{type:file.mime})),a=document.createElement('a');a.href=url;a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch{setStatus('status','Export failed; please retry.',true);}});
 const frequencies=['daily','weekly','monthly'],weekdays=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
-const periodLabel={daily:'Previous day',weekly:'Previous complete Monday–Sunday week',monthly:'Previous calendar month'};
+const periodText=(range)=>range.from===range.to?range.from:range.from+' to '+range.to;
 const titleCase=f=>f[0].toUpperCase()+f.slice(1);
 let savedSchedules=[];
 function scheduleLabel(d){return d.frequency==='daily'?'Every day':d.frequency==='weekly'?weekdays[d.sendDay-1]:'Day '+d.sendDay+' of each month';}
@@ -27,7 +27,7 @@ function scheduleCard(d){
  const card=cell('article','');card.className='schedule-card';
  const head=cell('div','');head.className='schedule-card-head';const status=cell('span',d.enabled?'Enabled':'Disabled');status.className='schedule-badge'+(d.enabled?' enabled':'');head.append(cell('h3',titleCase(d.frequency)+' report'),status);
  const detail=cell('p',scheduleLabel(d)+' · '+d.time+' CT');detail.className='schedule-time';
- const period=cell('p',periodLabel[d.frequency]);period.className='muted';
+ const period=cell('p',deliveryPeriodLabel(d.frequency,d.periodMode||'current'));period.className='muted';
  const format=cell('p','Attachments: '+d.formats.map(f=>f==='xlsx'?'Excel (.xlsx)':'PDF').join(' + '));format.className='schedule-attachments';
  card.append(head,detail,period,format);
  for(const [label,addresses] of [['To — primary recipients',d.recipients],['CC — copy recipients',d.cc||[]]]){
@@ -45,9 +45,11 @@ async function refreshDeliverySummary(){
   setStatus('delivery-status',enabled?enabled+' of 3 automatic schedules enabled.':'All automatic schedules are disabled. No emails are currently scheduled.');
  }catch(e){setStatus('delivery-status','Unable to retrieve delivery settings: '+e.message,true);}
 }
+function updatePeriodPreview(f){const mode=$(f+'-period').value;$(f+'-period-preview').textContent='If sent now: '+periodText(deliveryPeriod(f,mode))+(mode==='current'?' · through send time (CT)':' · full closed dates (CT)');}
+for(const f of frequencies)$(f+'-period').addEventListener('change',()=>updatePeriodPreview(f));
 function fillSchedule(c){
  const f=c.frequency;
- $(f+'-enabled').checked=c.enabled;$(f+'-time').value=c.time;$(f+'-recipients').value=c.recipients.join(', ');$(f+'-cc').value=(c.cc||[]).join(', ');$(f+'-pdf').checked=c.formats.includes('pdf');$(f+'-xlsx').checked=c.formats.includes('xlsx');if(f!=='daily')$(f+'-day').value=c.sendDay;
+ $(f+'-period').value=c.periodMode||'current';updatePeriodPreview(f);$(f+'-enabled').checked=c.enabled;$(f+'-time').value=c.time;$(f+'-recipients').value=c.recipients.join(', ');$(f+'-cc').value=(c.cc||[]).join(', ');$(f+'-pdf').checked=c.formats.includes('pdf');$(f+'-xlsx').checked=c.formats.includes('xlsx');if(f!=='daily')$(f+'-day').value=c.sendDay;
  const button=document.querySelector('[data-test-frequency="'+f+'"]');button.disabled=!c.recipients.length;
 }
 async function loadSettings(){
@@ -56,7 +58,7 @@ async function loadSettings(){
   const {schedules}=await api('/schedules');savedSchedules=schedules;schedules.forEach(fillSchedule);$('settings-form').hidden=false;
   setStatus('settings-status','Edit any of the schedules below. Save changes before sending a test.');
   const {history}=await api('/history');$('delivery-history').hidden=false;
-  $('history').replaceChildren(...(history.length?history.map(x=>cell('p',x.at+' · '+x.period+' · '+x.formats.join(', ')+' · To: '+x.recipientCount+' · CC: '+(x.ccCount||0)+' · '+x.status)):[cell('p','No delivery attempts yet.')]));
+  $('history').replaceChildren(...(history.length?history.map(x=>cell('p',x.at+' · '+(x.frequency?titleCase(x.frequency)+' · ':'')+x.period+' · '+x.formats.join(', ')+' · To: '+x.recipientCount+' · CC: '+(x.ccCount||0)+' · '+x.status)):[cell('p','No delivery attempts yet.')]));
  }catch(e){
   setStatus('settings-status','Unable to manage delivery: '+e.message,true);
  }
@@ -67,7 +69,7 @@ function closeSettings(){
 $('settings-toggle').addEventListener('click',()=>{if(!$('settings').hidden){closeSettings();return;}$('settings').hidden=false;$('settings-toggle').setAttribute('aria-expanded','true');refreshDeliverySummary();});
 $('close-settings').addEventListener('click',closeSettings);
 $('manage-settings').addEventListener('click',()=>{if(!$('settings-admin').hidden){$('settings-admin').hidden=true;$('manage-settings').setAttribute('aria-expanded','false');}else loadSettings();});
-function readSchedule(f){return {enabled:$(f+'-enabled').checked,frequency:f,time:$(f+'-time').value,recipients:$(f+'-recipients').value.split(/[,;\n]/).map(x=>x.trim()).filter(Boolean),cc:$(f+'-cc').value.split(/[,;\n]/).map(x=>x.trim()).filter(Boolean),formats:['pdf','xlsx'].filter(x=>$(f+'-'+x).checked),...(f==='daily'?{}:{sendDay:Number($(f+'-day').value)})};}
+function readSchedule(f){return {enabled:$(f+'-enabled').checked,frequency:f,time:$(f+'-time').value,periodMode:$(f+'-period').value,recipients:$(f+'-recipients').value.split(/[,;\n]/).map(x=>x.trim()).filter(Boolean),cc:$(f+'-cc').value.split(/[,;\n]/).map(x=>x.trim()).filter(Boolean),formats:['pdf','xlsx'].filter(x=>$(f+'-'+x).checked),...(f==='daily'?{}:{sendDay:Number($(f+'-day').value)})};}
 $('settings-form').addEventListener('submit',async e=>{
  e.preventDefault();const schedules=frequencies.map(readSchedule);
  for(const c of schedules){if(!c.formats.length){setStatus('settings-status','Select PDF, Excel, or both for the '+c.frequency+' schedule.',true);return;}if(c.enabled&&!c.recipients.length){setStatus('settings-status','Add at least one primary (To) recipient for the enabled '+c.frequency+' schedule.',true);return;}}
@@ -78,10 +80,11 @@ $('settings-form').addEventListener('submit',async e=>{
  try{await api('/schedules',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({schedules})});await Promise.all([loadSettings(),refreshDeliverySummary()]);setStatus('settings-status','Schedules saved.');}catch(e){setStatus('settings-status','Unable to save: '+e.message,true);}finally{$('save-schedules').disabled=false;}
 });
 for(const button of document.querySelectorAll('[data-test-frequency]'))button.addEventListener('click',async()=>{
- const f=button.dataset.testFrequency;if(!selection||!loaded){setStatus('settings-status','Run a report before sending a test.',true);return;}
+ const f=button.dataset.testFrequency;
  const saved=savedSchedules.find(x=>x.frequency===f);if(!saved?.recipients.length){setStatus('settings-status','Save recipients before sending a test.',true);return;}
- if(!confirm('Send a real test email for '+selection.from+' to '+selection.to+'\nTo: '+saved.recipients.join(', ')+'\nCC: '+((saved.cc||[]).join(', ')||'None')+'\nAttachments: '+saved.formats.join(' and ')+'?'))return;
+ const mode=saved.periodMode||'current',range=deliveryPeriod(f,mode);
+ if(!confirm('Send a real '+titleCase(f)+' test email?\nReporting period: '+periodText(range)+' (Central time)\nCoverage: '+deliveryPeriodLabel(f,mode)+'\nTo: '+saved.recipients.join(', ')+'\nCC: '+((saved.cc||[]).join(', ')||'None')+'\nAttachments: '+saved.formats.join(' and ')+'?'))return;
  button.disabled=true;
- try{const result=await api('/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...selection,schedule:f})});await Promise.all([loadSettings(),refreshDeliverySummary()]);setStatus('settings-status',result.skipped?'A test was already attempted recently. Review delivery history before retrying.':'Email accepted by provider. Check the recipient inbox.',!!result.skipped);}catch(e){setStatus('settings-status','Test not confirmed: '+e.message,true);button.disabled=false;}
+ try{const result=await api('/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({schedule:f})});await Promise.all([loadSettings(),refreshDeliverySummary()]);setStatus('settings-status',result.skipped?'A test was already attempted recently. Review delivery history before retrying.':'Email accepted by provider: '+titleCase(f)+' report for '+result.period+' ('+result.coverage+'). Check the recipient inbox.',!!result.skipped);}catch(e){setStatus('settings-status','Test not confirmed: '+e.message,true);button.disabled=false;}
 });
 const observer=new MutationObserver(()=>{if(document.body.classList.contains('security-approved')){observer.disconnect();run();}});observer.observe(document.body,{attributes:true,attributeFilter:['class']});if(document.body.classList.contains('security-approved')){observer.disconnect();run();}

@@ -45,6 +45,12 @@ async function mail(deps,conf,range,test=false){if(!conf.recipients.length)throw
 export async function scheduled(deps,now=Date.now()){const conf=settings((await deps.store('settings')).settings);if(!conf.enabled||central(now).time<conf.time)return;const range=previousPeriod(conf.frequency,now);if(!range)return;const history=(await deps.store('history')).history;const key=range.group+':'+range.from+':'+range.to;if(history.some(x=>x.key===key))return;return mail(deps,conf,range);}
 export async function handle(request,deps,cors){const u=new URL(request.url),op=u.pathname.slice(prefix.length),method=request.method;try{
  const admin=op==='/settings'||op==='/history'||op==='/test';const auth=await deps.authorize(request,admin);if(!auth.ok)return response({success:false,error:auth.error},auth.status,cors);
+ // Approved dashboard users can read the current delivery configuration.
+ // The existing administrator-only settings, history and test routes are unchanged.
+ if(op==='/delivery-summary'&&method==='GET'){
+  const conf=settings((await deps.store('settings')).settings);
+  return response({success:true,delivery:{enabled:conf.enabled,frequency:conf.frequency,time:conf.time,timezone:'America/Chicago',recipients:conf.recipients,formats:conf.formats}},200,cors);
+ }
  if(op==='/settings'&&method==='GET')return response(await deps.store('settings'),200,cors);
  if(op==='/settings'&&method==='POST')return response(await deps.store('settings',settings(await request.json())),200,cors);
  if(op==='/history'&&method==='GET')return response(await deps.store('history'),200,cors);

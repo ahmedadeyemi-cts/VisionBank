@@ -61,3 +61,20 @@ test('IVR customer departures are separate from Analyzer abandons and follow-ups
  assert.equal(reopened.dashboardCompleted,2);assert.equal(reopened.dashboardRemaining,10);
  if(process.env.CEG_TEST_OUTPUT){fs.writeFileSync(process.env.CEG_TEST_OUTPUT+'/ceg-ivr-test.pdf',attachment(result,'pdf').bytes);fs.writeFileSync(process.env.CEG_TEST_OUTPUT+'/ceg-ivr-test.xlsx',attachment(result,'xlsx').bytes);}
 });
+
+test('approved dashboard viewers can see real delivery recipients read-only; administration stays protected',async()=>{
+ let reads=0,writes=0,sends=0;
+ const conf={enabled:true,frequency:'weekly',time:'07:15',recipients:['supervisor@example.com','lead@example.com'],formats:['pdf','xlsx']};
+ const deps={authorize:async(req,admin)=>req.headers.get('x-approved')!=='yes'?{ok:false,status:403,error:'access-denied'}:admin?{ok:false,status:401,error:'session-required'}:{ok:true},store:async(op,body)=>{if(body)writes++;assert.equal(op,'settings');reads++;return {success:true,settings:{...conf,privateField:'must-not-be-returned'}};},send:async()=>{sends++;}};
+ const req=(op,method='GET',approved=true)=>new Request('https://test/api/webex/ceg-report/'+op,{method,headers:approved?{'x-approved':'yes'}:{}});
+ let res=await handle(req('delivery-summary'),deps,{});assert.equal(res.status,200);assert.equal(res.headers.get('Cache-Control'),'no-store');
+ assert.deepEqual(await res.json(),{success:true,delivery:{...conf,timezone:'America/Chicago'}});
+ assert.equal(reads,1);
+ res=await handle(req('delivery-summary','GET',false),deps,{});assert.equal(res.status,403);assert.equal(reads,1);
+ for(const method of ['GET','POST']){res=await handle(req('settings',method),deps,{});assert.equal(res.status,401);}
+ res=await handle(req('test','POST'),deps,{});assert.equal(res.status,401);
+ res=await handle(req('delivery-summary','POST'),deps,{});assert.equal(res.status,404);
+ assert.equal(reads,1);assert.equal(writes,0);assert.equal(sends,0);
+ const disabled={...deps,store:async()=>({success:true,settings:{enabled:false,recipients:['lead@example.com'],formats:['pdf','xlsx'],frequency:'daily',time:'07:00'}})};
+ res=await handle(req('delivery-summary'),disabled,{});const data=await res.json();assert.equal(data.delivery.enabled,false);assert.deepEqual(data.delivery.recipients,['lead@example.com']);
+});

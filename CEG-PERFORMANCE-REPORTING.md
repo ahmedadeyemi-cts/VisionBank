@@ -1,6 +1,6 @@
 # VisionBank CEG performance reporting
 
-Open `Reporting Settings` in the existing Dashboard Settings panel, then select a daily, weekly or monthly report. The report page inherits the existing dashboard network, business-hours and license controls; report read/export does not require a second login. Delivery settings and test sends require an existing administrator/superadministrator security session. No recipients are pre-populated and scheduled email is disabled initially.
+Open `Reporting Settings` in the existing Dashboard Settings panel, then select a daily, weekly or monthly report. The report page inherits the existing dashboard network, business-hours and license controls; report read/export does not require a second login. The schedule and configured email recipients are visible read-only to approved dashboard users. Changing delivery settings, delivery history and test sends require an existing administrator/superadministrator security session. No recipients are pre-populated and scheduled email is disabled initially.
 
 ## Scope and calculation contract
 

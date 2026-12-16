@@ -18,8 +18,41 @@ async function run(){const p=params();setStatus('status','Loading Webex and call
  catch(e){setStatus('status','Unable to load report: '+e.message+'. No values were estimated.',true);}}
 $('filters').addEventListener('submit',e=>{e.preventDefault();run();});
 for(const f of ['pdf','xlsx'])$(f).addEventListener('click',()=>{if(!loaded)return;try{const file=attachment(loaded,f),url=URL.createObjectURL(new Blob([file.bytes],{type:file.mime})),a=document.createElement('a');a.href=url;a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch{setStatus('status','Export failed; please retry.',true);}});
-async function loadSettings(){ $('settings').hidden=false;$('settings-form').hidden=true;setStatus('settings-status','Loading settings…');try{const {settings:s}=await api('/settings',{},true);$('enabled').checked=s.enabled;$('frequency').value=s.frequency;$('time').value=s.time;$('recipients').value=s.recipients.join(', ');$('attach-pdf').checked=s.formats.includes('pdf');$('attach-xlsx').checked=s.formats.includes('xlsx');$('settings-form').hidden=false;$('send-test').disabled=!s.recipients.length;setStatus('settings-status','Settings loaded. Save changes before sending a test.');const {history}=await api('/history',{},true);$('history').replaceChildren(...(history.length?history.map(x=>cell('p',x.at+' · '+x.period+' · '+x.formats.join(', ')+' · '+x.status)):[cell('p','No delivery attempts yet.')]));}catch(e){setStatus('settings-status',e.message==='session-required'?'Sign in to the existing Security portal with an administrator account, then reopen Reporting Settings.':'Settings unavailable: '+e.message,true);if(e.message==='session-required'){const a=cell('a','Open Security portal');a.href='security.html';$('settings-status').append(' ',a);}}$('settings').scrollIntoView({behavior:'smooth'});}
-$('settings-toggle').addEventListener('click',loadSettings);$('close-settings').addEventListener('click',()=>{$('settings').hidden=true;});
-$('settings-form').addEventListener('submit',async e=>{e.preventDefault();const s={enabled:$('enabled').checked,frequency:$('frequency').value,time:$('time').value,recipients:$('recipients').value.split(/[,;\n]/).map(x=>x.trim()).filter(Boolean),formats:['pdf','xlsx'].filter(f=>$('attach-'+f).checked)};if(!s.formats.length){setStatus('settings-status','Select PDF, Excel, or both.',true);return;}try{await api('/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(s)},true);await loadSettings();setStatus('settings-status','Settings saved.');}catch(e){setStatus('settings-status','Unable to save: '+e.message,true);}});
-$('send-test').addEventListener('click',async()=>{if(!selection||!loaded){setStatus('settings-status','Run a report before sending a test.',true);return;}if(!confirm('Send a real test email to the saved recipients, with the saved attachment formats?'))return;$('send-test').disabled=true;try{await api('/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(selection)},true);await loadSettings();setStatus('settings-status','Email accepted by provider. Check the recipient inbox.');}catch(e){setStatus('settings-status','Test not confirmed: '+e.message,true);$('send-test').disabled=false;}});
+async function refreshDeliverySummary(){
+ $('delivery-summary').hidden=true;setStatus('delivery-status','Loading email delivery settings…');
+ try{
+  const {delivery:d}=await api('/delivery-summary');
+  $('delivery-enabled').textContent=d.enabled?'Enabled':'Disabled';
+  $('delivery-enabled').className=d.enabled?'ok':'';
+  $('delivery-frequency').textContent={daily:'Daily',weekly:'Weekly (Monday)',monthly:'Monthly (1st)'}[d.frequency]||d.frequency;
+  $('delivery-time').textContent=d.time+' CT';
+  $('delivery-formats').textContent=d.formats.map(f=>f==='xlsx'?'Excel (.xlsx)':'PDF').join(' + ');
+  $('recipient-title').textContent=d.enabled?'Scheduled email recipients ('+d.recipients.length+')':'Configured email recipients ('+d.recipients.length+')';
+  $('delivery-recipients').replaceChildren(...d.recipients.map(x=>cell('li',x)));
+  $('recipient-empty').hidden=d.recipients.length>0;
+  $('delivery-summary').hidden=false;
+  setStatus('delivery-status',d.enabled?'Automatic email delivery is enabled.':'Automatic email delivery is disabled. No emails are currently scheduled.');
+ }catch(e){setStatus('delivery-status','Unable to retrieve delivery settings: '+e.message,true);}
+}
+async function loadSettings(){
+ $('settings-admin').hidden=false;$('manage-settings').setAttribute('aria-expanded','true');$('settings-form').hidden=true;$('delivery-history').hidden=true;setStatus('settings-status','Loading administrator settings…');
+ try{
+  const {settings:s}=await api('/settings',{},true);
+  $('enabled').checked=s.enabled;$('frequency').value=s.frequency;$('time').value=s.time;$('recipients').value=s.recipients.join(', ');$('attach-pdf').checked=s.formats.includes('pdf');$('attach-xlsx').checked=s.formats.includes('xlsx');$('settings-form').hidden=false;$('send-test').disabled=!s.recipients.length;
+  setStatus('settings-status','Settings loaded. Save changes before sending a test.');
+  const {history}=await api('/history',{},true);$('delivery-history').hidden=false;
+  $('history').replaceChildren(...(history.length?history.map(x=>cell('p',x.at+' · '+x.period+' · '+x.formats.join(', ')+' · '+x.status)):[cell('p','No delivery attempts yet.')]));
+ }catch(e){
+  setStatus('settings-status',e.message==='session-required'?'Sign in to the existing Security portal to change settings or send a test email. The schedule and recipients above stay visible.':'Unable to manage delivery: '+e.message,true);
+  if(e.message==='session-required'){const a=cell('a','Open Security portal');a.href='security.html';$('settings-status').append(' ',a);}
+ }
+}
+function closeSettings(){
+ $('settings').hidden=true;$('settings-toggle').setAttribute('aria-expanded','false');$('settings-admin').hidden=true;$('manage-settings').setAttribute('aria-expanded','false');
+}
+$('settings-toggle').addEventListener('click',()=>{if(!$('settings').hidden){closeSettings();return;}$('settings').hidden=false;$('settings-toggle').setAttribute('aria-expanded','true');refreshDeliverySummary();});
+$('close-settings').addEventListener('click',closeSettings);
+$('manage-settings').addEventListener('click',()=>{if(!$('settings-admin').hidden){$('settings-admin').hidden=true;$('manage-settings').setAttribute('aria-expanded','false');}else loadSettings();});
+$('settings-form').addEventListener('submit',async e=>{e.preventDefault();const s={enabled:$('enabled').checked,frequency:$('frequency').value,time:$('time').value,recipients:$('recipients').value.split(/[,;\n]/).map(x=>x.trim()).filter(Boolean),formats:['pdf','xlsx'].filter(f=>$('attach-'+f).checked)};if(!s.formats.length){setStatus('settings-status','Select PDF, Excel, or both.',true);return;}try{await api('/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(s)},true);await Promise.all([loadSettings(),refreshDeliverySummary()]);setStatus('settings-status','Settings saved.');}catch(e){setStatus('settings-status','Unable to save: '+e.message,true);}});
+$('send-test').addEventListener('click',async()=>{if(!selection||!loaded){setStatus('settings-status','Run a report before sending a test.',true);return;}if(!confirm('Send a real test email to the saved recipients, with the saved attachment formats?'))return;$('send-test').disabled=true;try{await api('/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(selection)},true);await Promise.all([loadSettings(),refreshDeliverySummary()]);setStatus('settings-status','Email accepted by provider. Check the recipient inbox.');}catch(e){setStatus('settings-status','Test not confirmed: '+e.message,true);$('send-test').disabled=false;}});
 const observer=new MutationObserver(()=>{if(document.body.classList.contains('security-approved')){observer.disconnect();run();}});observer.observe(document.body,{attributes:true,attributeFilter:['class']});if(document.body.classList.contains('security-approved')){observer.disconnect();run();}

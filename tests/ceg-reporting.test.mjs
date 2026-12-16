@@ -62,20 +62,35 @@ test('IVR customer departures are separate from Analyzer abandons and follow-ups
  if(process.env.CEG_TEST_OUTPUT){fs.writeFileSync(process.env.CEG_TEST_OUTPUT+'/ceg-ivr-test.pdf',attachment(result,'pdf').bytes);fs.writeFileSync(process.env.CEG_TEST_OUTPUT+'/ceg-ivr-test.xlsx',attachment(result,'xlsx').bytes);}
 });
 
-test('approved dashboard viewers can see real delivery recipients read-only; administration stays protected',async()=>{
+test('approved dashboard users can edit delivery but cross-origin writes and legacy admin routes are protected',async()=>{
+ const m=new Map(),storage={get:async k=>m.get(k),put:async(k,v)=>m.set(k,v),list:async({prefix})=>new Map([...m].filter(([k])=>k.startsWith(prefix))),transaction:async f=>f(storage)};
  let reads=0,writes=0,sends=0;
- const conf={enabled:true,frequency:'weekly',time:'07:15',sendDay:3,recipients:['supervisor@example.com','lead@example.com'],formats:['pdf','xlsx']};
- const schedules=[{enabled:false,frequency:'daily',time:'07:00',recipients:[],formats:['pdf']},conf,{enabled:false,frequency:'monthly',time:'07:00',sendDay:1,recipients:[],formats:['pdf']}];
- const deps={authorize:async(req,admin)=>req.headers.get('x-approved')!=='yes'?{ok:false,status:403,error:'access-denied'}:admin?{ok:false,status:401,error:'session-required'}:{ok:true},store:async(op,body)=>{if(body)writes++;assert.equal(op,'schedules');reads++;return {success:true,schedules:schedules.map(c=>({...c,privateField:'must-not-be-returned'}))};},send:async()=>{sends++;}};
- const req=(op,method='GET',approved=true)=>new Request('https://test/api/webex/ceg-report/'+op,{method,headers:approved?{'x-approved':'yes'}:{}});
- let res=await handle(req('delivery-summary'),deps,{});assert.equal(res.status,200);assert.equal(res.headers.get('Cache-Control'),'no-store');
- assert.deepEqual(await res.json(),{success:true,schedules:schedules.map(c=>({...c,timezone:'America/Chicago'}))});
- assert.equal(reads,1);
- res=await handle(req('delivery-summary','GET',false),deps,{});assert.equal(res.status,403);assert.equal(reads,1);
- for(const op of ['settings','schedules'])for(const method of ['GET','POST']){res=await handle(req(op,method),deps,{});assert.equal(res.status,401);}
- res=await handle(req('test','POST'),deps,{});assert.equal(res.status,401);
- res=await handle(req('delivery-summary','POST'),deps,{});assert.equal(res.status,404);
- assert.equal(reads,1);assert.equal(writes,0);assert.equal(sends,0);
+ const store=async(op,input)=>{if(input)writes++;else reads++;return (await (await reportingStore(new Request('https://internal/ceg-reporting/'+op,{method:input?'POST':'GET',...(input?{body:JSON.stringify(input)}:{})}),storage)).json());};
+ const conf={enabled:false,frequency:'weekly',time:'07:15',sendDay:3,recipients:['supervisor@example.com','lead@example.com'],cc:['cc@example.com'],formats:['pdf','xlsx']};
+ const schedules=[{enabled:false,frequency:'daily',time:'07:00',recipients:[],cc:[],formats:['pdf']},conf,{enabled:false,frequency:'monthly',time:'07:00',sendDay:1,recipients:[],cc:[],formats:['pdf']}];
+ const deps={authorize:async(req,admin)=>req.headers.get('x-approved')!=='yes'?{ok:false,status:403,error:'access-denied'}:admin?{ok:false,status:401,error:'session-required'}:{ok:true},store,search:async()=>({taskDetails:{tasks:[],pageInfo:{hasNextPage:false}}}),followups:async()=>[],send:async x=>{sends++;assert.equal(x.to,'supervisor@example.com,lead@example.com');assert.equal(x.cc,'cc@example.com');assert.equal(x.attachments.length,2);return {success:true};}};
+ const req=(op,method='GET',approved=true,origin='https://visionbank-dashboard.onrender.com',body={schedules})=>new Request('https://test/api/webex/ceg-report/'+op,{method,headers:{...(approved?{'x-approved':'yes'}:{}),...(origin?{Origin:origin}:{}),'Content-Type':'application/json'},...(method==='POST'?{body:JSON.stringify(body)}:{})});
+ let res=await handle(req('schedules','POST',false),deps,{});assert.equal(res.status,403);assert.equal(writes,0);
+ for(const origin of ['https://unapproved.example.com',''])for(const op of ['schedules','test']){res=await handle(req(op,'POST',true,origin),deps,{});assert.equal(res.status,403);}
+ assert.equal(writes,0);assert.equal(sends,0);
+ for(const method of ['GET','POST']){res=await handle(req('settings',method),deps,{});assert.equal(res.status,401);}
+ res=await handle(req('schedules','POST'),deps,{});assert.equal(res.status,200);assert.deepEqual((await res.json()).schedules,schedules);
+ res=await handle(req('delivery-summary'),deps,{});assert.equal(res.status,200);assert.equal(res.headers.get('Cache-Control'),'no-store');assert.deepEqual((await res.json()).schedules,schedules.map(c=>({...c,timezone:'America/Chicago'})));
+ res=await handle(req('schedules'),deps,{});assert.equal(res.status,200);assert.deepEqual((await res.json()).schedules,schedules);
+ res=await handle(req('delivery-summary','GET',false),deps,{});assert.equal(res.status,403);
+ const body={from:day,to:day,group:'daily',schedule:'weekly'};
+ res=await handle(req('test','POST',true,'https://visionbank-dashboard.onrender.com',body),deps,{});assert.equal(res.status,200);assert.equal((await res.json()).status,'sent');
+ res=await handle(req('test','POST',true,'https://visionbank-dashboard.onrender.com',body),deps,{});assert.equal(res.status,200);assert.equal((await res.json()).reason,'test-recently-attempted');assert.equal(sends,1);
+ res=await handle(req('history'),deps,{});assert.equal(res.status,200);const history=(await res.json()).history;assert.equal(history.length,1);assert.equal(history[0].recipientCount,2);assert.equal(history[0].ccCount,1);
+});
+test('primary and CC validation, normalization and backward compatibility',()=>{
+ assert.deepEqual(settings({recipients:[' Jane@example.com ','jane@example.com'],cc:['JANE@example.com','cc@example.com','cc@example.com']}).recipients,['jane@example.com']);
+ assert.deepEqual(settings({recipients:[' Jane@example.com '],cc:['JANE@example.com','cc@example.com']}).cc,['cc@example.com']);
+ assert.deepEqual(settings({recipients:['legacy@example.com']}).cc,[]);
+ assert.throws(()=>settings({enabled:true,recipients:[],cc:['cc@example.com']}));
+ for(const bad of ['invalid','a@b@c.com','a@example.com;evil@example.com','a@example.com\nother@example.com'])assert.throws(()=>settings({cc:[bad]}));
+ assert.throws(()=>settings({cc:'cc@example.com'}));
+ assert.throws(()=>settings({cc:Array.from({length:21},(_,i)=>'cc'+i+'@example.com')}));
 });
 test('three independent schedules migrate old settings, respect days/times, formats and unique delivery claims',async()=>{
  const m=new Map(),storage={get:async k=>m.get(k),put:async(k,v)=>m.set(k,v),list:async({prefix})=>new Map([...m].filter(([k])=>k.startsWith(prefix))),transaction:async f=>f(storage)};
@@ -83,9 +98,9 @@ test('three independent schedules migrate old settings, respect days/times, form
  await store('settings',{enabled:true,frequency:'weekly',time:'08:15',recipients:['legacy@example.com'],formats:['xlsx']});
  const migrated=(await store('schedules')).schedules;assert.equal(migrated.length,3);assert.equal(migrated.filter(x=>x.enabled).length,1);assert.equal(migrated.find(x=>x.enabled).frequency,'weekly');assert.equal(migrated.find(x=>x.enabled).sendDay,1);
  const configs=[
- {enabled:true,frequency:'daily',time:'07:00',recipients:['daily@example.com'],formats:['pdf']},
- {enabled:true,frequency:'weekly',time:'07:00',sendDay:2,recipients:['weekly@example.com'],formats:['xlsx']},
- {enabled:true,frequency:'monthly',time:'07:00',sendDay:1,recipients:['monthly@example.com'],formats:['pdf','xlsx']}
+ {enabled:true,frequency:'daily',time:'07:00',recipients:['daily@example.com'],cc:['daily-cc@example.com'],formats:['pdf']},
+ {enabled:true,frequency:'weekly',time:'07:00',sendDay:2,recipients:['weekly@example.com'],cc:[],formats:['xlsx']},
+ {enabled:true,frequency:'monthly',time:'07:00',sendDay:1,recipients:['monthly@example.com'],cc:['monthly-cc@example.com','manager@example.com'],formats:['pdf','xlsx']}
  ];
  assert.throws(()=>validateSchedules(configs.map(x=>x.frequency==='monthly'?{...x,sendDay:29}:x)));
  assert.throws(()=>validateSchedules(configs.slice(0,2)));
@@ -95,7 +110,7 @@ test('three independent schedules migrate old settings, respect days/times, form
  await scheduled(deps,Date.parse('2026-12-01T12:55Z'));assert.equal(calls.length,0);
  await scheduled(deps,Date.parse('2026-12-01T13:20Z'));assert.equal(calls.length,0);
  await scheduled(deps,Date.parse('2026-12-01T13:00Z'));assert.equal(calls.length,3);
- assert.deepEqual(calls.map(c=>[c.to,c.attachments.map(a=>a.name.split('.').at(-1))]),[['daily@example.com',['pdf']],['weekly@example.com',['xlsx']],['monthly@example.com',['pdf','xlsx']]]);
+ assert.deepEqual(calls.map(c=>[c.to,c.cc,c.attachments.map(a=>a.name.split('.').at(-1))]),[['daily@example.com','daily-cc@example.com',['pdf']],['weekly@example.com','',['xlsx']],['monthly@example.com','monthly-cc@example.com,manager@example.com',['pdf','xlsx']]]);
  assert.match(calls[0].subject,/2026-11-30$/);assert.match(calls[1].subject,/2026-11-23 to 2026-11-29$/);assert.match(calls[2].subject,/2026-11-01 to 2026-11-30$/);
  await scheduled(deps,Date.parse('2026-12-01T13:05Z'));assert.equal(calls.length,3);
  assert.equal(previousPeriod('weekly',Date.parse('2026-12-04T14:00Z'),5).from,'2026-11-23');

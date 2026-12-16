@@ -1,0 +1,25 @@
+# VisionBank CEG performance reporting
+
+Open `Reporting Settings` in the existing Dashboard Settings panel, then select a daily, weekly or monthly report. The report page inherits the existing dashboard network, business-hours and license controls; report read/export does not require a second login. Delivery settings and test sends require an existing administrator/superadministrator security session. No recipients are pre-populated and scheduled email is disabled initially.
+
+## Scope and calculation contract
+
+* Inbound telephony at Production CEG, starting from the entry point; date and hour based on contact creation in America/Chicago. Historical Alianza and outbound calls are not included. Last entry point is the Webex field used for scope, validated against the currently available Production CEG sample.
+* Calls reaching a queue use the reported queue count. Total abandoned = abandoned + short_call, split by whether the contact reached a queue. Less than 15 seconds is the exact elapsed milliseconds between creation and end (strictly below 15,000).
+* Overall and adjusted abandonment rates use inbound denominator. Legacy queue-denominator values are shown separately, not confused with the queue-only abandonment metric.
+* Busiest hour is based on queued calls, highest abandonment hour on all abandoned calls, both by arrival hour; tied hours are preserved. Weekly duration is Monday–Sunday, monthly calendar month; peaks use combined hourly histograms and averages use underlying samples.
+* Handled uses normal termination with handling/connection evidence. Average wait = answered queued contact queue duration; maximum wait = max queued contact queue duration. Average handle = connected duration + wrap-up duration, weighted by handled contacts.
+* Completed callback is the dashboard's persisted manual done state, not an outbound attempt or pending callback. Count once against the original abandoned contact. Reopening removes it. Remaining total = total abandoned minus completed callbacks; remaining adjusted = 15s+ abandoned minus completed callbacks among the 15s+ contacts only.
+* CEG Agents and Back-Up CEG Agents use all normal handled calls as denominator; other/unmapped is audit-only, not recategorized. No Retail KPI, Dropbox, fax, IB verification, voicemail, staffing/PTO or holiday commentary metrics.
+* Missing source data fails closed; missing callback storage produces blank callback metrics, not zero. Current-day reports are partial. The email scheduler refuses incomplete data (missing duration, callback storage, unresolved active contacts), and never sends a duplicate scheduled period once claimed. An uncertain provider attempt must be reviewed manually before retry. Delivery history shows send status, not proof of inbox receipt.
+* The old spreadsheet's goal labels were truncated; no guess was made about the adjusted abandonment or average wait targets. Maximum wait benchmark is 3 minutes in the original spreadsheet. Report values are shown without invented target formatting.
+* Scope is only correctly routed Webex period (December 2026 onward); older Alianza results are not comparable.
+
+## Output
+PDF is a landscape, paginated report with readable metric groups and definitions. Native Excel XLSX includes Summary, Daily Detail, Hourly Detail, Definitions sheets, real percentage/time cell types. Browser exports use the displayed report snapshot. Server-generated email attachments are produced by the same serializer. PDF/Excel/both selectable; recipients, frequency and Central send time configurable. All output is aggregate only (no customer numbers or contact identifiers).
+
+## Release and rollback
+Do not deploy repository worker.js or overwrite any deployed settings, secrets, bindings, migrations, or schedules. Use scripts/integrate-ceg-reporting.mjs against an explicitly downloaded and verified current production main Worker and callback companion (store.js). Upload three ceg-reporting modules to BOTH zero-traffic candidates, preserving all original modules, runtime metadata, bindings and cron configuration. The companion adds only an internal storage route using a separate organization-scoped durable object; existing callback records are read through the existing followups endpoint. Promote companion first then main. If needed, roll back main first, then companion using recorded baseline version IDs. Keep scheduled email disabled until authorized customer verifies callback-state reconciliation and accepts a test attachment. The existing dashboard access policy is unchanged.
+
+## Tests
+`node --test tests/ceg-reporting.test.mjs` validates reconciliation, 15-second cutoff, callbacks/reopened status, timezones, weekly/monthly, ties, missing data, format output, route access and scheduling duplicate suppression. Set CEG_TEST_OUTPUT to an existing directory to emit synthetic PDF/XLSX for external format verification. The actual Webex sample must be compared with Analyzer because new upstream outcomes or changed routing can change definitions.

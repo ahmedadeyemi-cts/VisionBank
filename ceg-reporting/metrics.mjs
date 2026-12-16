@@ -1,0 +1,41 @@
+export const ZONE='America/Chicago', ENTRY='Production CEG', TEAMS=['CEG Agents','Back-Up CEG Agents'];
+const clock=new Intl.DateTimeFormat('en-CA',{timeZone:ZONE,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+export function central(t){const p=Object.fromEntries(clock.formatToParts(t).map(x=>[x.type,x.value]));return {date:p.year+'-'+p.month+'-'+p.day,hour:Number(p.hour),time:p.hour+':'+p.minute};}
+export function addDays(d,n){return new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);}
+export function validDate(d){return typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&addDays(d,0)===d;}
+export function dayStart(d){if(!validDate(d))throw Error('Invalid report date');let t=Date.parse(d+'T06:00:00Z');for(let i=0;i<3;i++){const p=central(t);const delta=(Date.parse(d)-Date.parse(p.date))/86400000*24-p.hour;t+=delta*3600000;}return t;}
+export function dates(from,to){if(!validDate(from)||!validDate(to)||from>to)throw Error('Invalid report range');const n=(Date.parse(to)-Date.parse(from))/86400000+1;if(n>93)throw Error('Select at most 93 days');return Array.from({length:n},(_,i)=>addDays(from,i));}
+const norm=v=>String(v??'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const num=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=0?Number(v):null;
+const abandoned=t=>['abandoned','shortcall'].includes(norm(t.terminationType));
+export function scoped(t){return norm(t.channelType)==='telephony' || norm(t.channelType)==='voice' ? ['inbound','in'].includes(norm(t.direction)) && t.lastEntryPoint?.name===ENTRY : false;}
+export function uniqueTasks(tasks){const m=new Map();for(const t of tasks){if(!scoped(t))continue;if(!t.id)throw Error('Missing contact ID');const id=String(t.id).toLowerCase();const old=m.get(id);if(!old||Number(t.lastActivityTime??t.endedTime??t.createdTime)>=Number(old.lastActivityTime??old.endedTime??old.createdTime))m.set(id,t);}return [...m.values()];}
+export function abandonedIds(tasks){return uniqueTasks(tasks).filter(t=>t.isActive!==true&&abandoned(t)).map(t=>String(t.id).toLowerCase());}
+const countKeys=['inbound','queued','handled','pre','post','short','adjusted','unknownElapsed','callbackDone','adjustedRecovered','ceg','backup','other','active','otherOutcome','unknownQueue','waitN','waitSum','handleN','handleSum','unknownWait','unknownHandle'];
+function accumulator(){return {...Object.fromEntries(countKeys.map(k=>[k,0])),maxWait:null,volume:Array(24).fill(0),abandons:Array(24).fill(0)};}
+function accumulate(a,t,done){const c=central(Number(t.createdTime));a.inbound++;const q=num(t.queueCount);const reached=q!==null?q>0:Boolean(t.firstQueueName||t.lastQueue?.name);
+ if(q===null&&!reached)a.unknownQueue++;
+ if(reached){a.queued++;a.volume[c.hour]++;const wait=num(t.queueDuration);if(wait!==null)a.maxWait=Math.max(a.maxWait??0,wait);else a.unknownWait++;}
+ if(t.isActive===true){a.active++;return;}
+ if(abandoned(t)){a.abandons[c.hour]++;a[reached?'post':'pre']++;const start=num(t.createdTime),end=num(t.endedTime);const elapsed=start!==null&&end!==null&&end>=start?end-start:null;if(elapsed===null)a.unknownElapsed++;else if(elapsed<15000)a.short++;else a.adjusted++;if(done){a.callbackDone++;if(elapsed!==null&&elapsed>=15000)a.adjustedRecovered++;}return;}
+ if(norm(t.terminationType)==='normal'&&(t.isContactHandled===true||Number(t.isContactHandled)===1||Number(t.connectedCount)>0)){a.handled++;const team=t.lastTeam?.name;a[team===TEAMS[0]?'ceg':team===TEAMS[1]?'backup':'other']++;
+ const w=num(t.queueDuration);if(reached&&w!==null){a.waitN++;a.waitSum+=w;}
+ const talk=num(t.connectedDuration),wrap=num(t.wrapupDuration);if(talk!==null&&wrap!==null){a.handleN++;a.handleSum+=talk+wrap;}else a.unknownHandle++;
+ }else a.otherOutcome++;
+}
+export function merge(rows){const result=accumulator();for(const a of rows){for(const k of countKeys)result[k]+=a[k];if(a.maxWait!==null)result.maxWait=Math.max(result.maxWait??0,a.maxWait);for(let i=0;i<24;i++){result.volume[i]+=a.volume[i];result.abandons[i]+=a.abandons[i];}}return result;}
+const ratio=(a,b)=>b?a/b:null;
+const peak=h=>Math.max(...h)>0?h.flatMap((v,i)=>v===Math.max(...h)?[i]:[]):[];
+export function summarize(a,callbacksAvailable){const total=a.pre+a.post;return {inbound:a.inbound,queued:a.queued,handled:a.handled,busiestHours:peak(a.volume),pre:a.pre,post:a.post,totalAbandoned:total,highAbandonHours:peak(a.abandons),abandonPct:ratio(total,a.inbound),queueAbandonPct:ratio(a.post,a.queued),legacyAbandonPct:ratio(total,a.queued),short:a.unknownElapsed?null:a.short,adjusted:a.unknownElapsed?null:a.adjusted,adjustedPct:a.unknownElapsed?null:ratio(a.adjusted,a.inbound),legacyAdjustedPct:a.unknownElapsed?null:ratio(a.adjusted,a.queued),averageWait:a.waitN?a.waitSum/a.waitN:null,maxWait:a.maxWait,averageHandle:a.handleN?a.handleSum/a.handleN:null,calledBack:callbacksAvailable?a.callbackDone:null,remainingAbandoned:callbacksAvailable?total-a.callbackDone:null,remainingAdjusted:callbacksAvailable&&!a.unknownElapsed?a.adjusted-a.adjustedRecovered:null,ceg:a.ceg,backup:a.backup,other:a.other,cegPct:ratio(a.ceg,a.handled),backupPct:ratio(a.backup,a.handled),active:a.active,otherOutcome:a.otherOutcome,unknownElapsed:a.unknownElapsed,unknownQueue:a.unknownQueue,unknownWait:a.unknownWait,unknownHandle:a.unknownHandle,waitSamples:a.waitN,handleSamples:a.handleN,volume:a.volume,abandons:a.abandons};}
+function week(d){const n=new Date(d+'T00:00:00Z').getUTCDay();return addDays(d,-(n+6)%7);}
+export function buildReport(tasks,followups,from,to,group='daily',now=Date.now()){
+ const dayList=dates(from,to);if(!['daily','weekly','monthly'].includes(group))throw Error('Invalid interval');
+ const callbacksAvailable=Array.isArray(followups),done=new Set((followups||[]).filter(x=>x.done===true).map(x=>String(x.contactId).toLowerCase()));
+ const byDay=new Map(dayList.map(d=>[d,accumulator()]));
+ for(const t of uniqueTasks(tasks)){if(num(t.createdTime)===null)throw Error('Missing creation timestamp');const d=central(Number(t.createdTime)).date;const a=byDay.get(d);if(a)accumulate(a,t,done.has(String(t.id).toLowerCase()));}
+ const groups=new Map();for(const [d,a] of byDay){const key=group==='daily'?d:group==='weekly'?week(d):d.slice(0,7);if(!groups.has(key))groups.set(key,[]);groups.get(key).push([d,a]);}
+ const make=(label,entries)=>({label,from:entries[0][0],to:entries.at(-1)[0],...summarize(merge(entries.map(x=>x[1])),callbacksAvailable)});
+ return {success:true,version:1,from,to,group,timezone:ZONE,entryPoint:ENTRY,asOf:new Date(now).toISOString(),partial:to>=central(now).date,callbacksAvailable,rows:[...groups].map(([k,v])=>make(k,v)),total:make('TOTAL',[...byDay]),daily:[...byDay].map(([k,a])=>make(k,[[k,a]]))};
+}
+export const hourLabel=h=>String(h%12||12)+(h<12?' AM':' PM');
+export const peakLabel=h=>h?.length?h.map(hourLabel).join(', '):'—';

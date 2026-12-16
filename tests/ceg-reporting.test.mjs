@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
-import {buildReport,dayStart,central,abandonedIds,deliveryPeriod} from '../ceg-reporting/metrics.mjs';
+import {buildReport,dayStart,central,abandonedIds,deliveryPeriod,addDays} from '../ceg-reporting/metrics.mjs';
 import {attachment} from '../ceg-reporting/exports.mjs';
 import {settings,validateSchedules,reportFor,previousPeriod,handle,reportingStore,scheduled} from '../ceg-reporting/service.mjs';
 const day='2026-12-15',now=Date.parse('2026-12-16T15:00Z'),start=dayStart(day);
@@ -139,11 +139,43 @@ test('all test emails ignore page filters, query their own range, name attachmen
   const res=await handle(new Request('https://test/api/webex/ceg-report/test',{method:'POST',headers:{Origin:'https://visionbank-dashboard.onrender.com'},body:JSON.stringify({schedule:f,from:'2026-11-14',to:'2026-11-14',group:'daily'})}),deps,{},when);
   assert.equal(res.status,200);assert.equal((await res.json()).frequency,f);
  }
- assert.deepEqual(queries,[['2026-12-15',when],['2026-12-14',when],['2026-12-01',when]].map(([d,t])=>[dayStart(d),t]));
+ assert.deepEqual(queries,[[dayStart('2026-12-15'),when],[dayStart('2026-12-14'),dayStart('2026-12-15')-1],[dayStart('2026-12-01'),dayStart('2026-12-14')-1]]);
  for(const [i,f] of ['daily','weekly','monthly'].entries()){
   const x=calls[i],range=deliveryPeriod(f,'current',when),period=range.from===range.to?range.from:range.from+' to '+range.to;
   assert.ok(x.subject.includes(period));assert.ok(x.subject.includes(f[0].toUpperCase()+f.slice(1)+' Performance'));
   assert.ok(x.text.includes('Reporting period: '+period+' (Central time)'));assert.ok(x.text.includes('Data as of: 2026-12-15 19:50 CT'));assert.ok(x.text.includes('In progress'));assert.ok(x.text.includes('Inbound: '+(i+2)));assert.ok(x.text.includes('Active calls at snapshot (outcomes not finalized): 1'));
   assert.deepEqual(x.attachments.map(a=>a.name),['pdf','xlsx'].map(e=>'VisionBank_CEG_'+f+'_'+range.from+'_'+range.to+'.'+e));
  }
+});
+
+function cacheFixture(){
+ const map=new Map(),storage={get:async k=>map.get(k),put:async(k,v)=>map.set(k,v),delete:async k=>map.delete(k),list:async({prefix})=>new Map([...map].filter(([k])=>k.startsWith(prefix))),transaction:async f=>f(storage)};
+ const store=async(op,input)=>(await (await reportingStore(new Request('https://internal/ceg-reporting/'+op,{method:input?'POST':'GET',...(input?{body:JSON.stringify(input)}:{})}),storage)).json());return {store,map};
+}
+test('shared cache reuses dates across intervals, refreshes callback status, and respects Retry-After',async()=>{
+ const {store,map}=cacheFixture(),when=Date.now(),today=central(when).date,d=addDays(today,-5),d0=addDays(d,-1);
+ const task={...base,id:'abandon-cache',createdTime:dayStart(d)+14*3600000,endedTime:dayStart(d)+14*3600000+21_000,terminationType:'abandoned'};
+ const earlier={...base,id:'earlier',createdTime:dayStart(d0)+14*3600000,endedTime:dayStart(d0)+14*3600000+158000};
+ const raw=[task,earlier,{...task,id:'outside',lastEntryPoint:{name:'other'}}];let done=[],queries=0,limited=false;
+ const deps={store,authorize:async()=>({ok:true}),search:async query=>{queries++;if(limited)throw Object.assign(Error('rate'),{code:'upstream-rate-limited',retryAfter:60,http:429});const [,from,to]=query.match(/taskDetails\(from: (\d+) to: (\d+)/).map(Number);return {taskDetails:{tasks:raw.filter(t=>t.createdTime>=from&&t.createdTime<=to),pageInfo:{hasNextPage:false}}};},followups:async()=>done};
+ const first=await reportFor(deps,d,d,'daily',when);assert.equal(first.total.inbound,1);assert.equal(first.total.calledBack,0);assert.equal(queries,1);assert.equal(first.webexCache.cachedDays,0);
+ done=[{contactId:'abandon-cache',done:true}];const second=await reportFor(deps,d,d,'daily',when+1000);assert.equal(second.total.calledBack,1);assert.equal(second.total.remainingAdjusted,0);assert.equal(queries,1);assert.equal(second.webexCache.cachedDays,1);
+ const weekly=await reportFor(deps,d0,d,'weekly',when+2000);assert.equal(weekly.total.inbound,2);assert.equal(weekly.total.handled,1);assert.equal(weekly.total.totalAbandoned,1);assert.equal(weekly.webexCache.cachedDays,1);assert.equal(queries,2);
+ const stored=map.get('ceg-call-day:v1:'+d);assert.ok(Array.isArray(stored.packed));assert.ok(!JSON.stringify(stored).includes('outside'));assert.ok(!JSON.stringify(stored).includes('firstQueueName'));
+ limited=true;const stale=await reportFor(deps,d,d,'daily',when+3_600_001);assert.equal(stale.webexCache.stale,true);assert.equal(stale.total.inbound,1);assert.equal(stale.total.calledBack,1);assert.equal(queries,3);
+ await assert.rejects(reportFor(deps,d,d,'daily',when+3_600_001,false),e=>e.code==='upstream-rate-limited'&&e.retryAfter>0);assert.equal(queries,3);
+ const result=await handle(new Request('https://test/api/webex/ceg-report?from='+today+'&to='+today+'&group=daily'),deps,{},when+1000);assert.equal(result.status,429);assert.ok(Number(result.headers.get('Retry-After'))>0);assert.equal((await result.json()).error,'upstream-rate-limited');assert.equal(queries,3);
+});
+test('current-day cache retains exact cutoff, expired current-day data cannot be sent as stale',async()=>{
+ const {store}=cacheFixture(),when=Date.now(),today=central(when).date;let queries=0,limited=false;
+ const deps={store,search:async()=>{queries++;if(limited)throw Object.assign(Error('rate'),{code:'upstream-rate-limited',retryAfter:20});return {taskDetails:{tasks:[],pageInfo:{hasNextPage:false}}};},followups:async()=>[]};
+ const first=await reportFor(deps,today,today,'daily',when);const second=await reportFor(deps,today,today,'daily',when+500);
+ assert.equal(first.partial,true);assert.equal(second.webexCache.currentDayThrough,new Date(when).toISOString());assert.equal(second.webexCache.cachedDays,1);assert.equal(queries,1);
+ limited=true;await assert.rejects(reportFor(deps,today,today,'daily',when+46_000),e=>e.code==='upstream-rate-limited');assert.equal(queries,2);
+});
+test('the shared lease blocks overlapping calls and never stores incomplete pagination',async()=>{
+ const {store,map}=cacheFixture(),when=Date.now(),d=addDays(central(when).date,-4),token=crypto.randomUUID();assert.equal((await store('cache-lease',{token})).acquired,true);
+ let queries=0;const deps={store,search:async()=>{queries++;return {taskDetails:{tasks:[],pageInfo:{hasNextPage:true,endCursor:'same'}}};},followups:async()=>[]};
+ await assert.rejects(reportFor(deps,d,d,'daily',when),e=>e.code==='report-busy');assert.equal(queries,0);
+ await store('cache-release',{token,cooldown:0});await assert.rejects(reportFor(deps,d,d,'daily',when),/incomplete-webex-pagination/);assert.equal(queries,2);assert.equal(map.has('ceg-call-day:v1:'+d),false);
 });

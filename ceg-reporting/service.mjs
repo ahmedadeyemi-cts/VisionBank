@@ -1,13 +1,13 @@
 import {buildReport,followupIds,central,dates,addDays,dayStart,validDate} from './metrics.mjs';
 import {attachment,base64,display} from './exports.mjs';
-const defaults={enabled:false,frequency:'daily',time:'07:00',recipients:[],formats:['pdf']};
+const defaults={enabled:false,frequency:'daily',time:'07:00',recipients:[],cc:[],formats:['pdf']};
 const prefix='/api/webex/ceg-report';
 const sendError=(code,status=503)=>Object.assign(Error(code),{status,code});
 export function settings(input){const x={...defaults,...input};if(typeof x.enabled!=='boolean'||!['daily','weekly','monthly'].includes(x.frequency)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(x.time))throw sendError('invalid-settings',400);
- if(!Array.isArray(x.recipients)||x.recipients.length>20)throw sendError('invalid-recipients',400);
- const recipients=[...new Set(x.recipients.map(t=>String(t).trim().toLowerCase()))];if(recipients.some(t=>t.length>254||!/^\S+@[^\s@]+\.[^\s@]+$/.test(t)||t.includes(','))||(x.enabled&&!recipients.length))throw sendError('invalid-recipients',400);
+ const addresses=(values,code)=>{if(!Array.isArray(values)||values.length>20||values.some(t=>typeof t!=='string'))throw sendError(code,400);const normalized=[...new Set(values.map(t=>t.trim().toLowerCase()))];if(normalized.some(t=>t.length>254||!/^\S+@[^\s@]+\.[^\s@]+$/.test(t)||/[,;<>]/.test(t)||t.split('@').length!==2))throw sendError(code,400);return normalized;};
+ const recipients=addresses(x.recipients,'invalid-recipients'),cc=addresses(x.cc,'invalid-cc').filter(t=>!recipients.includes(t));if(x.enabled&&!recipients.length)throw sendError('add-at-least-one-primary-recipient',400);
  if(!Array.isArray(x.formats)||!x.formats.length||x.formats.some(f=>!['pdf','xlsx'].includes(f)))throw sendError('invalid-formats',400);
- return {enabled:x.enabled,frequency:x.frequency,time:x.time,recipients,formats:[...new Set(x.formats)]};}
+ return {enabled:x.enabled,frequency:x.frequency,time:x.time,recipients,cc,formats:[...new Set(x.formats)]};}
 const frequencies=['daily','weekly','monthly'];
 function defaultSchedules(legacy=defaults){const old=settings(legacy);return frequencies.map(f=>({...settings(f===old.frequency?old:{...defaults,frequency:f}),...(f==='weekly'?{sendDay:1}:f==='monthly'?{sendDay:1}:{})}));}
 export function validateSchedules(input){
@@ -35,7 +35,7 @@ export async function reportingStore(request,storage){const u=new URL(request.ur
  if(op==='settings'&&request.method==='POST'){if(await storage.get(schedulesKey))return response({success:false,error:'reload-scheduling-page'},409);const conf=settings(await request.json());await storage.put(stateKey,conf);return response({success:true,settings:conf});}
  if(op==='history'&&request.method==='GET'){const all=await storage.list({prefix:deliveryPrefix,reverse:true,limit:50});return response({success:true,history:[...all.values()].sort((a,b)=>b.at.localeCompare(a.at)).slice(0,30)});}
  if(op==='claim'&&request.method==='POST'){const body=await request.json();if(!/^[a-z0-9:-]{1,100}$/.test(body.key))return response({success:false},400);const key=deliveryPrefix+body.key;
- const entry=await storage.transaction(async tx=>{if(await tx.get(key))return null;const row={key:body.key,period:body.period,formats:body.formats,recipientCount:body.recipientCount,at:new Date().toISOString(),status:'sending'};await tx.put(key,row);return row;});
+ const entry=await storage.transaction(async tx=>{if(await tx.get(key))return null;if(body.testFrequency){if(!frequencies.includes(body.testFrequency))return null;const lock='ceg-report-test-last:'+body.testFrequency,now=Date.now(),last=await tx.get(lock);if(typeof last==='number'&&now-last<300000)return null;await tx.put(lock,now);}const row={key:body.key,period:body.period,formats:body.formats,recipientCount:body.recipientCount,ccCount:body.ccCount??0,at:new Date().toISOString(),status:'sending'};await tx.put(key,row);return row;});
  return response({success:true,claimed:!!entry});}
  if(op==='finish'&&request.method==='POST'){const body=await request.json();if(!/^[a-z0-9:-]{1,100}$/.test(body.key)||!['sent','uncertain'].includes(body.status))return response({success:false},400);const key=deliveryPrefix+body.key;await storage.transaction(async tx=>{const old=await tx.get(key);if(old?.status==='sending')await tx.put(key,{...old,status:body.status,finishedAt:new Date().toISOString()});});return response({success:true});}
  return response({success:false,error:'unknown-report-storage-operation'},404);}
@@ -49,10 +49,10 @@ async function mail(deps,conf,range,test=false){if(!conf.recipients.length)throw
  const report=await reportFor(deps,range.from,range.to,range.group);
  if(!report.callbacksAvailable||report.total.unknownElapsed||report.total.unknownQueue||report.total.unknownHandle||report.total.unknownWait||report.total.active)throw sendError('report-incomplete-email-not-sent');
  const files=conf.formats.map(f=>attachment(report,f));
- const claim=await deps.store('claim',{key,period:range.from+' to '+range.to,formats:conf.formats,recipientCount:conf.recipients.length});if(!claim.claimed)return {success:true,skipped:true,reason:'already-attempted'};
+ const claim=await deps.store('claim',{key,period:range.from+' to '+range.to,formats:conf.formats,recipientCount:conf.recipients.length,ccCount:conf.cc.length,testFrequency:test?conf.frequency:undefined});if(!claim.claimed)return {success:true,skipped:true,reason:test?'test-recently-attempted':'already-attempted'};
  const subject=(test?'TEST | ':'')+'VisionBank CEG '+range.group+' performance | '+range.from+(range.from===range.to?'':' to '+range.to);
  const text='VisionBank CEG performance (Central time)\nInbound: '+report.total.inbound+'\nQueued: '+report.total.queued+'\nTotal abandoned: '+report.total.totalAbandoned+' ('+display(report.total.abandonPct,'pct')+')\nCalled back and answered: '+report.total.calledBack+'\nAbandons after callbacks: '+report.total.remainingAbandoned+'\nAdditional IVR customer departures: '+report.total.ivrDepartures+'\nDashboard follow-up eligible (Analyzer + IVR): '+report.total.dashboardFollowups+'\nDashboard follow-ups completed: '+report.total.dashboardCompleted+'\nDashboard follow-ups pending: '+report.total.dashboardRemaining+'\nSee attached '+conf.formats.map(f=>f.toUpperCase()).join(' and ')+' report. Callback status is as of '+report.asOf+'.';
- try{const result=await deps.send({to:conf.recipients.join(','),subject,text,html:'<p>'+text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('\n','<br>')+'</p>',attachments:files.map(f=>({name:f.name,content:base64(f.bytes)}))});if(result?.success!==true)throw Error('Email provider did not confirm');await deps.store('finish',{key,status:'sent'});return {success:true,status:'sent'};}
+ try{const result=await deps.send({to:conf.recipients.join(','),cc:conf.cc.join(','),subject,text,html:'<p>'+text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('\n','<br>')+'</p>',attachments:files.map(f=>({name:f.name,content:base64(f.bytes)}))});if(result?.success!==true)throw Error('Email provider did not confirm');await deps.store('finish',{key,status:'sent'});return {success:true,status:'sent'};}
  catch{try{await deps.store('finish',{key,status:'uncertain'});}catch{}throw sendError('delivery-uncertain-review-history-before-retry');}}
 export async function scheduled(deps,now=Date.now()){
  const {schedules}=await deps.store('schedules');const configs=validateSchedules(schedules);
@@ -67,9 +67,10 @@ export async function scheduled(deps,now=Date.now()){
  return results;
 }
 export async function handle(request,deps,cors){const u=new URL(request.url),op=u.pathname.slice(prefix.length),method=request.method;try{
- const admin=op==='/settings'||op==='/schedules'||op==='/history'||op==='/test';const auth=await deps.authorize(request,admin);if(!auth.ok)return response({success:false,error:auth.error},auth.status,cors);
- // Approved dashboard users can read the current delivery configuration.
- // The existing administrator-only settings, history and test routes are unchanged.
+ const admin=op==='/settings';const auth=await deps.authorize(request,admin);if(!auth.ok)return response({success:false,error:auth.error},auth.status,cors);
+ // Reporting delivery follows the same network/hour/license checks as the dashboard.
+ // Browser writes and test sends must originate from the approved dashboard site.
+ if(method==='POST'&&['/schedules','/test'].includes(op)&&request.headers.get('Origin')!=='https://visionbank-dashboard.onrender.com')return response({success:false,error:'invalid-origin'},403,cors);
  if(op==='/delivery-summary'&&method==='GET'){
   const {schedules}=await deps.store('schedules');const configs=validateSchedules(schedules);
   return response({success:true,schedules:configs.map(conf=>({...conf,timezone:'America/Chicago'}))},200,cors);

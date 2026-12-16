@@ -8,6 +8,16 @@ export function settings(input){const x={...defaults,...input};if(typeof x.enabl
  const recipients=[...new Set(x.recipients.map(t=>String(t).trim().toLowerCase()))];if(recipients.some(t=>t.length>254||!/^\S+@[^\s@]+\.[^\s@]+$/.test(t)||t.includes(','))||(x.enabled&&!recipients.length))throw sendError('invalid-recipients',400);
  if(!Array.isArray(x.formats)||!x.formats.length||x.formats.some(f=>!['pdf','xlsx'].includes(f)))throw sendError('invalid-formats',400);
  return {enabled:x.enabled,frequency:x.frequency,time:x.time,recipients,formats:[...new Set(x.formats)]};}
+const frequencies=['daily','weekly','monthly'];
+function defaultSchedules(legacy=defaults){const old=settings(legacy);return frequencies.map(f=>({...settings(f===old.frequency?old:{...defaults,frequency:f}),...(f==='weekly'?{sendDay:1}:f==='monthly'?{sendDay:1}:{})}));}
+export function validateSchedules(input){
+ if(!Array.isArray(input)||input.length!==frequencies.length||frequencies.some(f=>input.filter(x=>x?.frequency===f).length!==1))throw sendError('invalid-schedules',400);
+ return frequencies.map(f=>{const raw=input.find(x=>x.frequency===f),conf=settings(raw);
+  if(f==='daily')return conf;
+  const sendDay=raw.sendDay??1,max=f==='weekly'?7:28;if(!Number.isInteger(sendDay)||sendDay<1||sendDay>max)throw sendError('invalid-delivery-day',400);
+  return {...conf,sendDay};
+ });
+}
 export async function loadTasks(search,from,to,now=Date.now()){dates(from,to);const start=dayStart(from),end=Math.min(now,dayStart(addDays(to,1))-1);if(start>end)throw sendError('future-date-range',400);let cursor=null;const results=[],seen=new Set();
  for(let i=0;i<100;i++){const query='{ taskDetails(from: '+start+' to: '+end+(cursor?' pagination: { cursor: '+JSON.stringify(cursor)+' }':'')+') { tasks { id isActive channelType direction createdTime endedTime lastActivityTime terminationType terminationReason abandonedType isContactHandled connectedCount connectedDuration wrapupDuration queueCount queueDuration firstQueueName lastQueue { id name } lastEntryPoint { id name } lastTeam { id name } } pageInfo { hasNextPage endCursor } } }';
  const data=await search(query);const root=data?.taskDetails;if(!Array.isArray(root?.tasks)||typeof root?.pageInfo?.hasNextPage!=='boolean')throw sendError('incomplete-webex-response');results.push(...root.tasks);if(!root.pageInfo.hasNextPage)return results;
@@ -17,20 +27,22 @@ export async function reportFor(deps,from,to,group,now=Date.now()){if(!validDate
  const tasks=await loadTasks(deps.search,from,to,now);let followups=null;try{followups=await deps.followups(followupIds(tasks));if(!Array.isArray(followups))followups=null;}catch{}
  return buildReport(tasks,followups,from,to,group,now);}
 const response=(obj,status=200,headers={})=>new Response(JSON.stringify(obj),{status,headers:{...headers,'Content-Type':'application/json','Cache-Control':'no-store'}});
-const stateKey='ceg-report-settings:v1',deliveryPrefix='ceg-report-delivery:';
+const stateKey='ceg-report-settings:v1',schedulesKey='ceg-report-schedules:v2',deliveryPrefix='ceg-report-delivery:';
 export async function reportingStore(request,storage){const u=new URL(request.url),op=u.pathname.split('/').at(-1);
+ if(op==='schedules'&&request.method==='GET'){const saved=await storage.get(schedulesKey);const schedules=saved?validateSchedules(saved):defaultSchedules(await storage.get(stateKey)||defaults);return response({success:true,schedules});}
+ if(op==='schedules'&&request.method==='POST'){const schedules=validateSchedules((await request.json()).schedules);await storage.put(schedulesKey,schedules);return response({success:true,schedules});}
  if(op==='settings'&&request.method==='GET')return response({success:true,settings:await storage.get(stateKey)||defaults});
- if(op==='settings'&&request.method==='POST'){const conf=settings(await request.json());await storage.put(stateKey,conf);return response({success:true,settings:conf});}
+ if(op==='settings'&&request.method==='POST'){if(await storage.get(schedulesKey))return response({success:false,error:'reload-scheduling-page'},409);const conf=settings(await request.json());await storage.put(stateKey,conf);return response({success:true,settings:conf});}
  if(op==='history'&&request.method==='GET'){const all=await storage.list({prefix:deliveryPrefix,reverse:true,limit:50});return response({success:true,history:[...all.values()].sort((a,b)=>b.at.localeCompare(a.at)).slice(0,30)});}
  if(op==='claim'&&request.method==='POST'){const body=await request.json();if(!/^[a-z0-9:-]{1,100}$/.test(body.key))return response({success:false},400);const key=deliveryPrefix+body.key;
  const entry=await storage.transaction(async tx=>{if(await tx.get(key))return null;const row={key:body.key,period:body.period,formats:body.formats,recipientCount:body.recipientCount,at:new Date().toISOString(),status:'sending'};await tx.put(key,row);return row;});
  return response({success:true,claimed:!!entry});}
  if(op==='finish'&&request.method==='POST'){const body=await request.json();if(!/^[a-z0-9:-]{1,100}$/.test(body.key)||!['sent','uncertain'].includes(body.status))return response({success:false},400);const key=deliveryPrefix+body.key;await storage.transaction(async tx=>{const old=await tx.get(key);if(old?.status==='sending')await tx.put(key,{...old,status:body.status,finishedAt:new Date().toISOString()});});return response({success:true});}
  return response({success:false,error:'unknown-report-storage-operation'},404);}
-export function previousPeriod(frequency,now){const today=central(now).date,prev=addDays(today,-1);
+export function previousPeriod(frequency,now,sendDay=1){const today=central(now).date,prev=addDays(today,-1);
  if(frequency==='daily')return {from:prev,to:prev,group:'daily'};
- if(frequency==='weekly'){if(new Date(today+'T00:00:00Z').getUTCDay()!==1)return null;return {from:addDays(today,-7),to:prev,group:'weekly'};}
- if(frequency==='monthly'){if(!today.endsWith('-01'))return null;return {from:prev.slice(0,7)+'-01',to:prev,group:'monthly'};}return null;}
+ if(frequency==='weekly'){const weekday=new Date(today+'T00:00:00Z').getUTCDay()||7;if(weekday!==sendDay)return null;const currentMonday=addDays(today,1-weekday);return {from:addDays(currentMonday,-7),to:addDays(currentMonday,-1),group:'weekly'};}
+ if(frequency==='monthly'){if(Number(today.slice(-2))!==sendDay)return null;const last=addDays(today.slice(0,7)+'-01',-1);return {from:last.slice(0,7)+'-01',to:last,group:'monthly'};}return null;}
 async function mail(deps,conf,range,test=false){if(!conf.recipients.length)throw sendError('add-at-least-one-recipient',400);
  const key=test?'test:'+crypto.randomUUID():range.group+':'+range.from+':'+range.to;
  // Read the data before taking the send lock. Failed reads remain retryable.
@@ -42,13 +54,32 @@ async function mail(deps,conf,range,test=false){if(!conf.recipients.length)throw
  const text='VisionBank CEG performance (Central time)\nInbound: '+report.total.inbound+'\nQueued: '+report.total.queued+'\nTotal abandoned: '+report.total.totalAbandoned+' ('+display(report.total.abandonPct,'pct')+')\nCalled back and answered: '+report.total.calledBack+'\nAbandons after callbacks: '+report.total.remainingAbandoned+'\nAdditional IVR customer departures: '+report.total.ivrDepartures+'\nDashboard follow-up eligible (Analyzer + IVR): '+report.total.dashboardFollowups+'\nDashboard follow-ups completed: '+report.total.dashboardCompleted+'\nDashboard follow-ups pending: '+report.total.dashboardRemaining+'\nSee attached '+conf.formats.map(f=>f.toUpperCase()).join(' and ')+' report. Callback status is as of '+report.asOf+'.';
  try{const result=await deps.send({to:conf.recipients.join(','),subject,text,html:'<p>'+text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('\n','<br>')+'</p>',attachments:files.map(f=>({name:f.name,content:base64(f.bytes)}))});if(result?.success!==true)throw Error('Email provider did not confirm');await deps.store('finish',{key,status:'sent'});return {success:true,status:'sent'};}
  catch{try{await deps.store('finish',{key,status:'uncertain'});}catch{}throw sendError('delivery-uncertain-review-history-before-retry');}}
-export async function scheduled(deps,now=Date.now()){const conf=settings((await deps.store('settings')).settings);if(!conf.enabled||central(now).time<conf.time)return;const range=previousPeriod(conf.frequency,now);if(!range)return;const history=(await deps.store('history')).history;const key=range.group+':'+range.from+':'+range.to;if(history.some(x=>x.key===key))return;return mail(deps,conf,range);}
+export async function scheduled(deps,now=Date.now()){
+ const {schedules}=await deps.store('schedules');const configs=validateSchedules(schedules);
+ const minute=t=>{const [h,m]=t.split(':').map(Number);return h*60+m;};const currentMinute=minute(central(now).time);
+ const due=configs.filter(c=>c.enabled&&currentMinute>=minute(c.time)&&currentMinute<minute(c.time)+15).map(c=>({c,range:previousPeriod(c.frequency,now,c.sendDay)})).filter(x=>x.range);
+ if(!due.length)return;
+ const history=(await deps.store('history')).history;const results=[];
+ for(const {c,range} of due){
+  const key=range.group+':'+range.from+':'+range.to;if(history.some(x=>x.key===key))continue;
+  try{results.push(await mail(deps,c,range));}catch(e){results.push({success:false,frequency:c.frequency,error:e.code||'report-unavailable'});}
+ }
+ return results;
+}
 export async function handle(request,deps,cors){const u=new URL(request.url),op=u.pathname.slice(prefix.length),method=request.method;try{
- const admin=op==='/settings'||op==='/history'||op==='/test';const auth=await deps.authorize(request,admin);if(!auth.ok)return response({success:false,error:auth.error},auth.status,cors);
+ const admin=op==='/settings'||op==='/schedules'||op==='/history'||op==='/test';const auth=await deps.authorize(request,admin);if(!auth.ok)return response({success:false,error:auth.error},auth.status,cors);
+ // Approved dashboard users can read the current delivery configuration.
+ // The existing administrator-only settings, history and test routes are unchanged.
+ if(op==='/delivery-summary'&&method==='GET'){
+  const {schedules}=await deps.store('schedules');const configs=validateSchedules(schedules);
+  return response({success:true,schedules:configs.map(conf=>({...conf,timezone:'America/Chicago'}))},200,cors);
+ }
+ if(op==='/schedules'&&method==='GET')return response(await deps.store('schedules'),200,cors);
+ if(op==='/schedules'&&method==='POST')return response(await deps.store('schedules',{schedules:validateSchedules((await request.json()).schedules)}),200,cors);
  if(op==='/settings'&&method==='GET')return response(await deps.store('settings'),200,cors);
  if(op==='/settings'&&method==='POST')return response(await deps.store('settings',settings(await request.json())),200,cors);
  if(op==='/history'&&method==='GET')return response(await deps.store('history'),200,cors);
- if(op==='/test'&&method==='POST'){const conf=settings((await deps.store('settings')).settings);const body=await request.json();return response(await mail(deps,conf,{from:body.from,to:body.to,group:body.group||'daily'},true),200,cors);}
+ if(op==='/test'&&method==='POST'){const body=await request.json();const configs=validateSchedules((await deps.store('schedules')).schedules);const conf=configs.find(c=>c.frequency===(body.schedule||body.group||'daily'));if(!conf)throw sendError('invalid-test-schedule',400);return response(await mail(deps,conf,{from:body.from,to:body.to,group:body.group||'daily'},true),200,cors);}
  if((op===''||op==='/export')&&method==='GET'){const report=await reportFor(deps,u.searchParams.get('from'),u.searchParams.get('to'),u.searchParams.get('group')||'daily');if(op==='')return response(report,200,cors);
  const f=attachment(report,u.searchParams.get('format'));return new Response(f.bytes,{headers:{...cors,'Cache-Control':'no-store','Content-Type':f.mime,'Content-Disposition':'attachment; filename="'+f.name+'"','Access-Control-Expose-Headers':'Content-Disposition'}});}
  return response({success:false,error:'unknown-report-endpoint'},404,cors);

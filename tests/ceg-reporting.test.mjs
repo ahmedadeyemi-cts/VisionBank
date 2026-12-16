@@ -23,3 +23,41 @@ test('missing metrics not substituted, active calls not abandoned',()=>{const a=
 test('durable claims prevent double sends, scheduler disabled by default',async()=>{const m=new Map();const storage={get:async k=>m.get(k),put:async(k,v)=>m.set(k,v),list:async({prefix})=>new Map([...m].filter(([k])=>k.startsWith(prefix))),transaction:async f=>f(storage)};const store=async(op,input)=>await (await reportingStore(new Request('https://internal/ceg-reporting/'+op,{method:input?'POST':'GET',...(input?{body:JSON.stringify(input)}:{})}),storage)).json();
  let sent=0;const deps={store,search:async()=>({taskDetails:{tasks,pageInfo:{hasNextPage:false}}}),followups:async()=>followups,send:async x=>{sent++;assert.equal(x.attachments.length,2);return {success:true};}};
  await scheduled(deps,now);assert.equal(sent,0);await store('settings',{enabled:true,recipients:['approved@example.com'],formats:['pdf','xlsx']});await scheduled(deps,now);await scheduled(deps,now);assert.equal(sent,1);assert.equal((await store('history')).history[0].status,'sent');});
+
+test('IVR customer departures are separate from Analyzer abandons and follow-ups are reconciled without double counting',async()=>{
+ const extras=[
+ make('ivr1',10,{queueCount:0,terminationType:'self_service',terminationReason:'Customer Left',abandonedType:'treatment'}),
+ make('ivr2',11,{queueCount:0,terminationType:'self_service',terminationReason:'Customer Left',abandonedType:'treatment'}),
+ make('ivr3',12,{queueCount:0,terminationType:'self_service',terminationReason:'Customer Left',abandonedType:'treatment'}),
+ make('ivr4',13,{queueCount:0,terminationType:'self_service',terminationReason:'Customer Left',abandonedType:'treatment'}),
+ make('completed-selfservice',14,{queueCount:0,terminationType:'self_service',terminationReason:'Completed',abandonedType:null}),
+ make('queued-selfservice',15,{queueCount:1,terminationType:'self_service',terminationReason:'Customer Left',abandonedType:'treatment'}),
+ make('live-selfservice',16,{isActive:true,queueCount:0,terminationType:'self_service',terminationReason:'Customer Left',abandonedType:'treatment'}),
+ make('normal-other-entry',17,{queueCount:0,terminationType:'self_service',terminationReason:'Customer Left',abandonedType:'treatment',lastEntryPoint:{name:'Other'}})
+ ];
+ const all=[...tasks,...extras,extras[0]];
+ // Report service must retrieve follow-ups for both official abandons and the additional IVR group.
+ const result=await reportFor({search:async query=>{assert.match(query,/terminationReason abandonedType/);return {taskDetails:{tasks:all,pageInfo:{hasNextPage:false}}};},followups:async ids=>{assert.equal(ids.length,12);assert.ok(ids.includes('ivr1'));assert.ok(!ids.includes('completed-selfservice'));assert.ok(!ids.includes('queued-selfservice'));assert.ok(!ids.includes('live-selfservice'));assert.ok(!ids.includes('normal-other-entry'));return [...followups,{contactId:'IVR1',done:true},{contactId:'ivr2',done:false}];}},day,day,'daily',now);
+ const t=result.total;
+ assert.equal(t.totalAbandoned,8);
+ assert.equal(t.short,7);
+ assert.equal(t.adjusted,1);
+ assert.equal(t.calledBack,2);
+ assert.equal(t.remainingAbandoned,6);
+ assert.equal(t.remainingAdjusted,0);
+ assert.equal(t.ivrDepartures,4);
+ assert.equal(t.ivrCompleted,1);
+ assert.equal(t.ivrRemaining,3);
+ assert.equal(t.dashboardFollowups,12);
+ assert.equal(t.dashboardCompleted,3);
+ assert.equal(t.dashboardRemaining,9);
+ assert.equal(t.handled+t.totalAbandoned+t.ivrDepartures+t.otherOutcome+t.active,t.inbound);
+ const unavailable=buildReport(all,null,day,day,'daily',now).total;
+ assert.equal(unavailable.dashboardFollowups,12);
+ assert.equal(unavailable.dashboardCompleted,null);
+ assert.equal(unavailable.dashboardRemaining,null);
+ assert.equal(unavailable.ivrCompleted,null);
+ const reopened=buildReport(all,[...followups,{contactId:'ivr1',done:false}],day,day,'monthly',now).total;
+ assert.equal(reopened.dashboardCompleted,2);assert.equal(reopened.dashboardRemaining,10);
+ if(process.env.CEG_TEST_OUTPUT){fs.writeFileSync(process.env.CEG_TEST_OUTPUT+'/ceg-ivr-test.pdf',attachment(result,'pdf').bytes);fs.writeFileSync(process.env.CEG_TEST_OUTPUT+'/ceg-ivr-test.xlsx',attachment(result,'xlsx').bytes);}
+});

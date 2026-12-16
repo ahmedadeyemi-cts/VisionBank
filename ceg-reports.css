@@ -10,3 +10,19 @@
 #settings-admin h3{margin:0 0 12px}#delivery-history{margin-top:20px}
 #delivery-status{font-size:14px}
 @media(max-width:760px){.delivery-summary{grid-template-columns:1fr}.settings-head{align-items:flex-start}.settings-head .actions{flex-wrap:wrap}}
+
+/* Three independently configurable delivery schedules. */
+.delivery-summary,.schedule-edit-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:stretch}
+.schedule-card,.schedule-editor{min-width:0;border:1px solid var(--border);border-radius:9px;padding:16px;background:#f7fafb}
+.schedule-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.schedule-card-head h3{margin:0;font-size:17px}
+.schedule-badge{padding:4px 8px;border-radius:5px;background:#e6ecef;color:#52666f;font-size:12px;font-weight:600}
+.schedule-badge.enabled{background:#e1f1e8;color:#176441}.schedule-time{margin-top:12px;font-weight:600}
+.schedule-card h4{margin:14px 0 6px;font-size:13px}.schedule-attachments{font-size:14px}
+#settings-form{display:flex;flex-direction:column;align-items:stretch;gap:16px}
+.schedule-editor{display:flex;flex-direction:column;gap:12px;background:#fff}
+.schedule-editor h3{margin:0!important}.schedule-editor .period-description{margin:0;min-height:32px;font-size:13px}
+.schedule-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(116px,1fr));gap:10px}
+.schedule-fields input,.schedule-fields select,.schedule-editor textarea{width:100%;min-width:0}
+.schedule-editor fieldset{min-height:60px;flex-wrap:wrap}.test-schedule{align-self:flex-start;margin-top:auto}
+@media(max-width:1050px){.delivery-summary,.schedule-edit-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.delivery-summary,.schedule-edit-grid{grid-template-columns:1fr}}

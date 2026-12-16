@@ -18,32 +18,46 @@ async function run(){const p=params();setStatus('status','Loading Webex and call
  catch(e){setStatus('status','Unable to load report: '+e.message+'. No values were estimated.',true);}}
 $('filters').addEventListener('submit',e=>{e.preventDefault();run();});
 for(const f of ['pdf','xlsx'])$(f).addEventListener('click',()=>{if(!loaded)return;try{const file=attachment(loaded,f),url=URL.createObjectURL(new Blob([file.bytes],{type:file.mime})),a=document.createElement('a');a.href=url;a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch{setStatus('status','Export failed; please retry.',true);}});
+const frequencies=['daily','weekly','monthly'],weekdays=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const periodLabel={daily:'Previous day',weekly:'Previous complete Monday–Sunday week',monthly:'Previous calendar month'};
+const titleCase=f=>f[0].toUpperCase()+f.slice(1);
+let savedSchedules=[];
+function scheduleLabel(d){return d.frequency==='daily'?'Every day':d.frequency==='weekly'?weekdays[d.sendDay-1]:'Day '+d.sendDay+' of each month';}
+function scheduleCard(d){
+ const card=cell('article','');card.className='schedule-card';
+ const head=cell('div','');head.className='schedule-card-head';const status=cell('span',d.enabled?'Enabled':'Disabled');status.className='schedule-badge'+(d.enabled?' enabled':'');head.append(cell('h3',titleCase(d.frequency)+' report'),status);
+ const detail=cell('p',scheduleLabel(d)+' · '+d.time+' CT');detail.className='schedule-time';
+ const period=cell('p',periodLabel[d.frequency]);period.className='muted';
+ const format=cell('p','Attachments: '+d.formats.map(f=>f==='xlsx'?'Excel (.xlsx)':'PDF').join(' + '));format.className='schedule-attachments';
+ const recipientTitle=cell('h4',(d.enabled?'Scheduled recipients':'Configured recipients')+' ('+d.recipients.length+')');
+ const list=cell('ul','');list.className='recipient-list';list.append(...d.recipients.map(x=>cell('li',x)));
+ const empty=cell('p','No recipients configured.');empty.className='muted';empty.hidden=d.recipients.length>0;list.hidden=!d.recipients.length;
+ card.append(head,detail,period,format,recipientTitle,list,empty);return card;
+}
 async function refreshDeliverySummary(){
- $('delivery-summary').hidden=true;setStatus('delivery-status','Loading email delivery settings…');
+ $('delivery-summary').hidden=true;setStatus('delivery-status','Loading email delivery schedules…');
  try{
-  const {delivery:d}=await api('/delivery-summary');
-  $('delivery-enabled').textContent=d.enabled?'Enabled':'Disabled';
-  $('delivery-enabled').className=d.enabled?'ok':'';
-  $('delivery-frequency').textContent={daily:'Daily',weekly:'Weekly (Monday)',monthly:'Monthly (1st)'}[d.frequency]||d.frequency;
-  $('delivery-time').textContent=d.time+' CT';
-  $('delivery-formats').textContent=d.formats.map(f=>f==='xlsx'?'Excel (.xlsx)':'PDF').join(' + ');
-  $('recipient-title').textContent=d.enabled?'Scheduled email recipients ('+d.recipients.length+')':'Configured email recipients ('+d.recipients.length+')';
-  $('delivery-recipients').replaceChildren(...d.recipients.map(x=>cell('li',x)));
-  $('recipient-empty').hidden=d.recipients.length>0;
-  $('delivery-summary').hidden=false;
-  setStatus('delivery-status',d.enabled?'Automatic email delivery is enabled.':'Automatic email delivery is disabled. No emails are currently scheduled.');
+  const {schedules}=await api('/delivery-summary');
+  if(!Array.isArray(schedules)||schedules.length!==3)throw Error('schedule-data-unavailable');
+  $('delivery-summary').replaceChildren(...schedules.map(scheduleCard));$('delivery-summary').hidden=false;
+  const enabled=schedules.filter(c=>c.enabled).length;
+  setStatus('delivery-status',enabled?enabled+' of 3 automatic schedules enabled.':'All automatic schedules are disabled. No emails are currently scheduled.');
  }catch(e){setStatus('delivery-status','Unable to retrieve delivery settings: '+e.message,true);}
+}
+function fillSchedule(c){
+ const f=c.frequency;
+ $(f+'-enabled').checked=c.enabled;$(f+'-time').value=c.time;$(f+'-recipients').value=c.recipients.join(', ');$(f+'-pdf').checked=c.formats.includes('pdf');$(f+'-xlsx').checked=c.formats.includes('xlsx');if(f!=='daily')$(f+'-day').value=c.sendDay;
+ const button=document.querySelector('[data-test-frequency="'+f+'"]');button.disabled=!c.recipients.length;
 }
 async function loadSettings(){
  $('settings-admin').hidden=false;$('manage-settings').setAttribute('aria-expanded','true');$('settings-form').hidden=true;$('delivery-history').hidden=true;setStatus('settings-status','Loading administrator settings…');
  try{
-  const {settings:s}=await api('/settings',{},true);
-  $('enabled').checked=s.enabled;$('frequency').value=s.frequency;$('time').value=s.time;$('recipients').value=s.recipients.join(', ');$('attach-pdf').checked=s.formats.includes('pdf');$('attach-xlsx').checked=s.formats.includes('xlsx');$('settings-form').hidden=false;$('send-test').disabled=!s.recipients.length;
-  setStatus('settings-status','Settings loaded. Save changes before sending a test.');
+  const {schedules}=await api('/schedules',{},true);savedSchedules=schedules;schedules.forEach(fillSchedule);$('settings-form').hidden=false;
+  setStatus('settings-status','Edit any of the schedules below. Save changes before sending a test.');
   const {history}=await api('/history',{},true);$('delivery-history').hidden=false;
   $('history').replaceChildren(...(history.length?history.map(x=>cell('p',x.at+' · '+x.period+' · '+x.formats.join(', ')+' · '+x.status)):[cell('p','No delivery attempts yet.')]));
  }catch(e){
-  setStatus('settings-status',e.message==='session-required'?'Sign in to the existing Security portal to change settings or send a test email. The schedule and recipients above stay visible.':'Unable to manage delivery: '+e.message,true);
+  setStatus('settings-status',e.message==='session-required'?'Sign in to the existing Security portal to change schedules or send a test email. The schedules and recipients above stay visible.':'Unable to manage delivery: '+e.message,true);
   if(e.message==='session-required'){const a=cell('a','Open Security portal');a.href='security.html';$('settings-status').append(' ',a);}
  }
 }
@@ -53,6 +67,21 @@ function closeSettings(){
 $('settings-toggle').addEventListener('click',()=>{if(!$('settings').hidden){closeSettings();return;}$('settings').hidden=false;$('settings-toggle').setAttribute('aria-expanded','true');refreshDeliverySummary();});
 $('close-settings').addEventListener('click',closeSettings);
 $('manage-settings').addEventListener('click',()=>{if(!$('settings-admin').hidden){$('settings-admin').hidden=true;$('manage-settings').setAttribute('aria-expanded','false');}else loadSettings();});
-$('settings-form').addEventListener('submit',async e=>{e.preventDefault();const s={enabled:$('enabled').checked,frequency:$('frequency').value,time:$('time').value,recipients:$('recipients').value.split(/[,;\n]/).map(x=>x.trim()).filter(Boolean),formats:['pdf','xlsx'].filter(f=>$('attach-'+f).checked)};if(!s.formats.length){setStatus('settings-status','Select PDF, Excel, or both.',true);return;}try{await api('/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(s)},true);await Promise.all([loadSettings(),refreshDeliverySummary()]);setStatus('settings-status','Settings saved.');}catch(e){setStatus('settings-status','Unable to save: '+e.message,true);}});
-$('send-test').addEventListener('click',async()=>{if(!selection||!loaded){setStatus('settings-status','Run a report before sending a test.',true);return;}if(!confirm('Send a real test email to the saved recipients, with the saved attachment formats?'))return;$('send-test').disabled=true;try{await api('/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(selection)},true);await Promise.all([loadSettings(),refreshDeliverySummary()]);setStatus('settings-status','Email accepted by provider. Check the recipient inbox.');}catch(e){setStatus('settings-status','Test not confirmed: '+e.message,true);$('send-test').disabled=false;}});
+function readSchedule(f){return {enabled:$(f+'-enabled').checked,frequency:f,time:$(f+'-time').value,recipients:$(f+'-recipients').value.split(/[,;\n]/).map(x=>x.trim()).filter(Boolean),formats:['pdf','xlsx'].filter(x=>$(f+'-'+x).checked),...(f==='daily'?{}:{sendDay:Number($(f+'-day').value)})};}
+$('settings-form').addEventListener('submit',async e=>{
+ e.preventDefault();const schedules=frequencies.map(readSchedule);
+ for(const c of schedules){if(!c.formats.length){setStatus('settings-status','Select PDF, Excel, or both for the '+c.frequency+' schedule.',true);return;}if(c.enabled&&!c.recipients.length){setStatus('settings-status','Add recipients for the enabled '+c.frequency+' schedule.',true);return;}}
+ const previouslyEnabled=new Set(savedSchedules.filter(x=>x.enabled).map(x=>x.frequency));
+ const newlyEnabled=schedules.filter(x=>x.enabled&&!previouslyEnabled.has(x.frequency));
+ if(newlyEnabled.length&&!confirm('Enable automated '+newlyEnabled.map(x=>x.frequency).join(', ')+' email delivery to the configured recipients?'))return;
+ $('save-schedules').disabled=true;
+ try{await api('/schedules',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({schedules})},true);await Promise.all([loadSettings(),refreshDeliverySummary()]);setStatus('settings-status','Schedules saved.');}catch(e){setStatus('settings-status','Unable to save: '+e.message,true);}finally{$('save-schedules').disabled=false;}
+});
+for(const button of document.querySelectorAll('[data-test-frequency]'))button.addEventListener('click',async()=>{
+ const f=button.dataset.testFrequency;if(!selection||!loaded){setStatus('settings-status','Run a report before sending a test.',true);return;}
+ const saved=savedSchedules.find(x=>x.frequency===f);if(!saved?.recipients.length){setStatus('settings-status','Save recipients before sending a test.',true);return;}
+ if(!confirm('Send a real test email for '+selection.from+' to '+selection.to+' to '+saved.recipients.join(', ')+' with '+saved.formats.join(' and ')+' attachments?'))return;
+ button.disabled=true;
+ try{await api('/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...selection,schedule:f})},true);await Promise.all([loadSettings(),refreshDeliverySummary()]);setStatus('settings-status','Email accepted by provider. Check the recipient inbox.');}catch(e){setStatus('settings-status','Test not confirmed: '+e.message,true);button.disabled=false;}
+});
 const observer=new MutationObserver(()=>{if(document.body.classList.contains('security-approved')){observer.disconnect();run();}});observer.observe(document.body,{attributes:true,attributeFilter:['class']});if(document.body.classList.contains('security-approved')){observer.disconnect();run();}

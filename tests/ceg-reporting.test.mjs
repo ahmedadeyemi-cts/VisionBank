@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
-import {buildReport,dayStart,central,abandonedIds} from '../ceg-reporting/metrics.mjs';
+import {buildReport,dayStart,central,abandonedIds,deliveryPeriod} from '../ceg-reporting/metrics.mjs';
 import {attachment} from '../ceg-reporting/exports.mjs';
 import {settings,validateSchedules,reportFor,previousPeriod,handle,reportingStore,scheduled} from '../ceg-reporting/service.mjs';
 const day='2026-12-15',now=Date.parse('2026-12-16T15:00Z'),start=dayStart(day);
@@ -67,7 +67,7 @@ test('approved dashboard users can edit delivery but cross-origin writes and leg
  let reads=0,writes=0,sends=0;
  const store=async(op,input)=>{if(input)writes++;else reads++;return (await (await reportingStore(new Request('https://internal/ceg-reporting/'+op,{method:input?'POST':'GET',...(input?{body:JSON.stringify(input)}:{})}),storage)).json());};
  const conf={enabled:false,frequency:'weekly',time:'07:15',sendDay:3,recipients:['supervisor@example.com','lead@example.com'],cc:['cc@example.com'],formats:['pdf','xlsx']};
- const schedules=[{enabled:false,frequency:'daily',time:'07:00',recipients:[],cc:[],formats:['pdf']},conf,{enabled:false,frequency:'monthly',time:'07:00',sendDay:1,recipients:[],cc:[],formats:['pdf']}];
+ const schedules=[{enabled:false,frequency:'daily',time:'07:00',recipients:[],cc:[],formats:['pdf']},conf,{enabled:false,frequency:'monthly',time:'07:00',sendDay:1,recipients:[],cc:[],formats:['pdf']}].map(c=>({...c,periodMode:'current'}));
  const deps={authorize:async(req,admin)=>req.headers.get('x-approved')!=='yes'?{ok:false,status:403,error:'access-denied'}:admin?{ok:false,status:401,error:'session-required'}:{ok:true},store,search:async()=>({taskDetails:{tasks:[],pageInfo:{hasNextPage:false}}}),followups:async()=>[],send:async x=>{sends++;assert.equal(x.to,'supervisor@example.com,lead@example.com');assert.equal(x.cc,'cc@example.com');assert.equal(x.attachments.length,2);return {success:true};}};
  const req=(op,method='GET',approved=true,origin='https://visionbank-dashboard.onrender.com',body={schedules})=>new Request('https://test/api/webex/ceg-report/'+op,{method,headers:{...(approved?{'x-approved':'yes'}:{}),...(origin?{Origin:origin}:{}),'Content-Type':'application/json'},...(method==='POST'?{body:JSON.stringify(body)}:{})});
  let res=await handle(req('schedules','POST',false),deps,{});assert.equal(res.status,403);assert.equal(writes,0);
@@ -86,7 +86,7 @@ test('approved dashboard users can edit delivery but cross-origin writes and leg
 test('primary and CC validation, normalization and backward compatibility',()=>{
  assert.deepEqual(settings({recipients:[' Jane@example.com ','jane@example.com'],cc:['JANE@example.com','cc@example.com','cc@example.com']}).recipients,['jane@example.com']);
  assert.deepEqual(settings({recipients:[' Jane@example.com '],cc:['JANE@example.com','cc@example.com']}).cc,['cc@example.com']);
- assert.deepEqual(settings({recipients:['legacy@example.com']}).cc,[]);
+ assert.deepEqual(settings({recipients:['legacy@example.com']}).cc,[]);assert.equal(settings({}).periodMode,'current');assert.throws(()=>settings({periodMode:'bad'}));
  assert.throws(()=>settings({enabled:true,recipients:[],cc:['cc@example.com']}));
  for(const bad of ['invalid','a@b@c.com','a@example.com;evil@example.com','a@example.com\nother@example.com'])assert.throws(()=>settings({cc:[bad]}));
  assert.throws(()=>settings({cc:'cc@example.com'}));
@@ -98,9 +98,9 @@ test('three independent schedules migrate old settings, respect days/times, form
  await store('settings',{enabled:true,frequency:'weekly',time:'08:15',recipients:['legacy@example.com'],formats:['xlsx']});
  const migrated=(await store('schedules')).schedules;assert.equal(migrated.length,3);assert.equal(migrated.filter(x=>x.enabled).length,1);assert.equal(migrated.find(x=>x.enabled).frequency,'weekly');assert.equal(migrated.find(x=>x.enabled).sendDay,1);
  const configs=[
- {enabled:true,frequency:'daily',time:'07:00',recipients:['daily@example.com'],cc:['daily-cc@example.com'],formats:['pdf']},
- {enabled:true,frequency:'weekly',time:'07:00',sendDay:2,recipients:['weekly@example.com'],cc:[],formats:['xlsx']},
- {enabled:true,frequency:'monthly',time:'07:00',sendDay:1,recipients:['monthly@example.com'],cc:['monthly-cc@example.com','manager@example.com'],formats:['pdf','xlsx']}
+ {enabled:true,frequency:'daily',time:'07:00',recipients:['daily@example.com'],cc:['daily-cc@example.com'],periodMode:'current',formats:['pdf']},
+ {enabled:true,frequency:'weekly',time:'07:00',sendDay:2,recipients:['weekly@example.com'],cc:[],periodMode:'current',formats:['xlsx']},
+ {enabled:true,frequency:'monthly',time:'07:00',sendDay:1,recipients:['monthly@example.com'],cc:['monthly-cc@example.com','manager@example.com'],periodMode:'previous',formats:['pdf','xlsx']}
  ];
  assert.throws(()=>validateSchedules(configs.map(x=>x.frequency==='monthly'?{...x,sendDay:29}:x)));
  assert.throws(()=>validateSchedules(configs.slice(0,2)));
@@ -111,9 +111,39 @@ test('three independent schedules migrate old settings, respect days/times, form
  await scheduled(deps,Date.parse('2026-12-01T13:20Z'));assert.equal(calls.length,0);
  await scheduled(deps,Date.parse('2026-12-01T13:00Z'));assert.equal(calls.length,3);
  assert.deepEqual(calls.map(c=>[c.to,c.cc,c.attachments.map(a=>a.name.split('.').at(-1))]),[['daily@example.com','daily-cc@example.com',['pdf']],['weekly@example.com','',['xlsx']],['monthly@example.com','monthly-cc@example.com,manager@example.com',['pdf','xlsx']]]);
- assert.match(calls[0].subject,/2026-11-30$/);assert.match(calls[1].subject,/2026-11-23 to 2026-11-29$/);assert.match(calls[2].subject,/2026-11-01 to 2026-11-30$/);
+ assert.match(calls[0].subject,/Daily Performance \| 2026-12-01 \| Today/);assert.match(calls[1].subject,/Weekly Performance \| 2026-11-30 to 2026-12-01 \| Current week/);assert.match(calls[2].subject,/Monthly Performance \| 2026-11-01 to 2026-11-30 \| Previous calendar month/);
  await scheduled(deps,Date.parse('2026-12-01T13:05Z'));assert.equal(calls.length,3);
  assert.equal(previousPeriod('weekly',Date.parse('2026-12-04T14:00Z'),5).from,'2026-11-23');
  assert.equal(previousPeriod('monthly',Date.parse('2026-12-20T14:00Z'),20).to,'2026-11-30');
  const h=await store('history');assert.equal(h.history.length,3);assert.ok(h.history.every(x=>x.status==='sent'));
+});
+
+test('Central delivery periods span current day, week and month, with full prior periods optional',()=>{
+ const snapshot=Date.parse('2026-12-16T01:50:00Z'); // Dec 15 19:50 Central, UTC date is already Dec 16
+ assert.deepEqual(deliveryPeriod('daily','current',snapshot),{from:'2026-12-15',to:'2026-12-15',group:'daily'});
+ assert.deepEqual(deliveryPeriod('weekly','current',snapshot),{from:'2026-12-14',to:'2026-12-15',group:'weekly'});
+ assert.deepEqual(deliveryPeriod('monthly','current',snapshot),{from:'2026-12-01',to:'2026-12-15',group:'monthly'});
+ assert.deepEqual(deliveryPeriod('monthly','previous',Date.parse('2027-01-01T13:00:00Z')),{from:'2026-12-01',to:'2026-12-31',group:'monthly'});
+ assert.deepEqual(deliveryPeriod('weekly','current',Date.parse('2027-01-03T23:00:00Z')),{from:'2026-12-28',to:'2027-01-03',group:'weekly'});
+ assert.deepEqual(deliveryPeriod('weekly','previous',Date.parse('2027-01-04T15:00:00Z')),{from:'2026-12-28',to:'2027-01-03',group:'weekly'});
+ assert.deepEqual(deliveryPeriod('monthly','current',Date.parse('2027-01-01T13:00:00Z')),{from:'2027-01-01',to:'2027-01-01',group:'monthly'});
+});
+test('all test emails ignore page filters, query their own range, name attachments and explain the Central snapshot',async()=>{
+ const when=Date.parse('2026-12-16T01:50:00Z'),m=new Map(),storage={get:async k=>m.get(k),put:async(k,v)=>m.set(k,v),list:async({prefix})=>new Map([...m].filter(([k])=>k.startsWith(prefix))),transaction:async f=>f(storage)};
+ const store=async(op,input)=>(await (await reportingStore(new Request('https://internal/ceg-reporting/'+op,{method:input?'POST':'GET',...(input?{body:JSON.stringify(input)}:{})}),storage)).json());
+ const configs=['daily','weekly','monthly'].map(f=>({enabled:false,frequency:f,time:'07:00',recipients:['test@example.com'],cc:[],formats:['pdf','xlsx'],periodMode:'current',...(f==='daily'?{}:{sendDay:1})}));await store('schedules',{schedules:configs});
+ const data=['2026-12-01','2026-12-14','2026-12-15'].map((d,i)=>({...base,id:'period'+i,createdTime:dayStart(d)+14*3600000,endedTime:dayStart(d)+14*3600000+158000}));
+ data.push({...data[2],id:'active',isActive:true});const calls=[],queries=[];
+ const deps={authorize:async()=>({ok:true}),store,search:async q=>{const [,from,to]=q.match(/taskDetails\(from: (\d+) to: (\d+)/).map(Number);queries.push([from,to]);return {taskDetails:{tasks:data.filter(t=>t.createdTime>=from&&t.createdTime<=to),pageInfo:{hasNextPage:false}}};},followups:async()=>[],send:async x=>{calls.push(x);return {success:true};}};
+ for(const f of ['daily','weekly','monthly']){
+  const res=await handle(new Request('https://test/api/webex/ceg-report/test',{method:'POST',headers:{Origin:'https://visionbank-dashboard.onrender.com'},body:JSON.stringify({schedule:f,from:'2026-11-14',to:'2026-11-14',group:'daily'})}),deps,{},when);
+  assert.equal(res.status,200);assert.equal((await res.json()).frequency,f);
+ }
+ assert.deepEqual(queries,[['2026-12-15',when],['2026-12-14',when],['2026-12-01',when]].map(([d,t])=>[dayStart(d),t]));
+ for(const [i,f] of ['daily','weekly','monthly'].entries()){
+  const x=calls[i],range=deliveryPeriod(f,'current',when),period=range.from===range.to?range.from:range.from+' to '+range.to;
+  assert.ok(x.subject.includes(period));assert.ok(x.subject.includes(f[0].toUpperCase()+f.slice(1)+' Performance'));
+  assert.ok(x.text.includes('Reporting period: '+period+' (Central time)'));assert.ok(x.text.includes('Data as of: 2026-12-15 19:50 CT'));assert.ok(x.text.includes('In progress'));assert.ok(x.text.includes('Inbound: '+(i+2)));assert.ok(x.text.includes('Active calls at snapshot (outcomes not finalized): 1'));
+  assert.deepEqual(x.attachments.map(a=>a.name),['pdf','xlsx'].map(e=>'VisionBank_CEG_'+f+'_'+range.from+'_'+range.to+'.'+e));
+ }
 });

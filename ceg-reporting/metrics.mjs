@@ -35,6 +35,19 @@ const ratio=(a,b)=>b?a/b:null;
 const peak=h=>Math.max(...h)>0?h.flatMap((v,i)=>v===Math.max(...h)?[i]:[]):[];
 export function summarize(a,callbacksAvailable){const total=a.pre+a.post;return {inbound:a.inbound,queued:a.queued,handled:a.handled,busiestHours:peak(a.volume),pre:a.pre,post:a.post,totalAbandoned:total,highAbandonHours:peak(a.abandons),abandonPct:ratio(total,a.inbound),queueAbandonPct:ratio(a.post,a.queued),legacyAbandonPct:ratio(total,a.queued),short:a.unknownElapsed?null:a.short,adjusted:a.unknownElapsed?null:a.adjusted,adjustedPct:a.unknownElapsed?null:ratio(a.adjusted,a.inbound),legacyAdjustedPct:a.unknownElapsed?null:ratio(a.adjusted,a.queued),averageWait:a.waitN?a.waitSum/a.waitN:null,maxWait:a.maxWait,averageHandle:a.handleN?a.handleSum/a.handleN:null,calledBack:callbacksAvailable?a.callbackDone:null,remainingAbandoned:callbacksAvailable?total-a.callbackDone:null,remainingAdjusted:callbacksAvailable&&!a.unknownElapsed?a.adjusted-a.adjustedRecovered:null,ivrDepartures:a.ivrDepartures,ivrCompleted:callbacksAvailable?a.ivrCompleted:null,ivrRemaining:callbacksAvailable?a.ivrDepartures-a.ivrCompleted:null,dashboardFollowups:total+a.ivrDepartures,dashboardCompleted:callbacksAvailable?a.callbackDone+a.ivrCompleted:null,dashboardRemaining:callbacksAvailable?total+a.ivrDepartures-a.callbackDone-a.ivrCompleted:null,ceg:a.ceg,backup:a.backup,other:a.other,cegPct:ratio(a.ceg,a.handled),backupPct:ratio(a.backup,a.handled),active:a.active,otherOutcome:a.otherOutcome,unknownElapsed:a.unknownElapsed,unknownQueue:a.unknownQueue,unknownWait:a.unknownWait,unknownHandle:a.unknownHandle,waitSamples:a.waitN,handleSamples:a.handleN,volume:a.volume,abandons:a.abandons};}
 function week(d){const n=new Date(d+'T00:00:00Z').getUTCDay();return addDays(d,-(n+6)%7);}
+// Delivery windows use the Central calendar, with current windows ending at the snapshot date.
+export function deliveryPeriod(frequency,mode='current',now=Date.now()){
+ const today=central(now).date,previous=addDays(today,-1),monday=week(today);
+ if(!['current','previous'].includes(mode))throw Error('Invalid period mode');
+ if(frequency==='daily')return {from:mode==='current'?today:previous,to:mode==='current'?today:previous,group:frequency};
+ if(frequency==='weekly')return {from:mode==='current'?monday:addDays(monday,-7),to:mode==='current'?today:addDays(monday,-1),group:frequency};
+ if(frequency==='monthly'){const first=today.slice(0,7)+'-01',last=addDays(first,-1);return {from:mode==='current'?first:last.slice(0,7)+'-01',to:mode==='current'?today:last,group:frequency};}
+ throw Error('Invalid report frequency');
+}
+export function deliveryPeriodLabel(frequency,mode='current'){
+ return (mode==='previous'?{daily:'Previous day',weekly:'Previous complete week',monthly:'Previous calendar month'}:{daily:'Today (day to date)',weekly:'Current week to date',monthly:'Current month to date'})[frequency];
+}
+export function centralStamp(t){const c=central(t);return c.date+' '+c.time+' CT';}
 export function buildReport(tasks,followups,from,to,group='daily',now=Date.now()){
  const dayList=dates(from,to);if(!['daily','weekly','monthly'].includes(group))throw Error('Invalid interval');
  const callbacksAvailable=Array.isArray(followups),done=new Set((followups||[]).filter(x=>x.done===true).map(x=>String(x.contactId).toLowerCase()));

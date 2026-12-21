@@ -20,7 +20,7 @@ export function ivrDeparture(t){
 export function scoped(t){return norm(t.channelType)==='telephony' || norm(t.channelType)==='voice' ? ['inbound','in'].includes(norm(t.direction)) && t.lastEntryPoint?.name===ENTRY : false;}
 export function uniqueTasks(tasks){const m=new Map();for(const t of tasks){if(!scoped(t))continue;if(!t.id)throw Error('Missing contact ID');const id=String(t.id).toLowerCase();const old=m.get(id);if(!old||Number(t.lastActivityTime??t.endedTime??t.createdTime)>=Number(old.lastActivityTime??old.endedTime??old.createdTime))m.set(id,t);}return [...m.values()];}
 export function abandonedIds(tasks){return uniqueTasks(tasks).filter(t=>t.isActive!==true&&abandoned(t)).map(t=>String(t.id).toLowerCase());}
-export function followupIds(tasks){return uniqueTasks(tasks).filter(t=>t.isActive!==true&&(abandoned(t)||ivrDeparture(t))).map(t=>String(t.id).toLowerCase());}
+export function followupIds(tasks){return uniqueTasks(tasks).filter(t=>t.operationalOutcome==='abandoned'||(t.isActive!==true&&(abandoned(t)||ivrDeparture(t)))).map(t=>String(t.id).toLowerCase());}
 const countKeys=['inbound','queued','handled','pre','post','short','adjusted','unknownElapsed','callbackDone','adjustedRecovered','ivrDepartures','ivrCompleted','ceg','backup','retail','other','active','otherOutcome','unknownQueue','waitN','waitSum','handleN','handleSum','unknownWait','unknownHandle'];
 function accumulator(){return {...Object.fromEntries(countKeys.map(k=>[k,0])),handledByTeam:new Map(),maxWait:null,volume:Array(24).fill(0),abandons:Array(24).fill(0)};}
 function accumulate(a,t,done){const c=central(Number(t.createdTime));a.inbound++;const q=num(t.queueCount);const reached=q!==null?q>0:Boolean(t.firstQueueName||t.lastQueue?.name);
@@ -31,7 +31,7 @@ function accumulate(a,t,done){const c=central(Number(t.createdTime));a.inbound++
  if(ivrDeparture(t)){a.ivrDepartures++;if(done)a.ivrCompleted++;return;}
  if(norm(t.terminationType)==='normal'&&(t.isContactHandled===true||Number(t.isContactHandled)===1||Number(t.connectedCount)>0)){a.handled++;const team=t.lastTeam?.name;a[teamBucket(team)]++;const name=String(team??'').trim()||'(Unmapped)';a.handledByTeam.set(name,(a.handledByTeam.get(name)||0)+1);
  const w=num(t.queueDuration);if(reached&&w!==null){a.waitN++;a.waitSum+=w;}
- const talk=num(t.connectedDuration),wrap=num(t.wrapupDuration);if(talk!==null&&wrap!==null){a.handleN++;a.handleSum+=talk+wrap;}else a.unknownHandle++;
+ const talk=num(t.connectedDuration),wrap=num(t.wrapupDuration);if(t.originallyActive===true)return;if(talk!==null&&wrap!==null){a.handleN++;a.handleSum+=talk+wrap;}else a.unknownHandle++;
  }else a.otherOutcome++;
 }
 export function merge(rows){const result=accumulator();for(const a of rows){for(const k of countKeys)result[k]+=a[k];for(const [name,count] of a.handledByTeam)result.handledByTeam.set(name,(result.handledByTeam.get(name)||0)+count);if(a.maxWait!==null)result.maxWait=Math.max(result.maxWait??0,a.maxWait);for(let i=0;i<24;i++){result.volume[i]+=a.volume[i];result.abandons[i]+=a.abandons[i];}}return result;}
@@ -52,7 +52,7 @@ export function deliveryPeriodLabel(frequency,mode='current'){
  return (mode==='previous'?{daily:'Previous day',weekly:'Previous complete week',monthly:'Previous calendar month'}:{daily:'Today (day to date)',weekly:'Current week to date',monthly:'Current month to date'})[frequency];
 }
 export function centralStamp(t){const c=central(t);return c.date+' '+c.time+' CT';}
-export function buildReport(tasks,followups,from,to,group='daily',now=Date.now()){
+function buildAnalyzerReport(tasks,followups,from,to,group='daily',now=Date.now()){
  const dayList=dates(from,to);if(!['daily','weekly','monthly'].includes(group))throw Error('Invalid interval');
  const callbacksAvailable=Array.isArray(followups),done=new Set((followups||[]).filter(x=>x.done===true).map(x=>String(x.contactId).toLowerCase()));
  const byDay=new Map(dayList.map(d=>[d,accumulator()]));
@@ -63,3 +63,34 @@ export function buildReport(tasks,followups,from,to,group='daily',now=Date.now()
 }
 export const hourLabel=h=>String(h%12||12)+(h<12?' AM':' PM');
 export const peakLabel=h=>h?.length?h.map(hourLabel).join(', '):'—';
+
+// Operational metrics use the same enriched evidence as the dashboard; retain
+// the historical Analyzer termination classification as a separate audit view.
+export function buildReport(tasks,followups,from,to,group='daily',now=Date.now(),aligned=false){
+ const analyzer=buildAnalyzerReport(tasks,followups,from,to,group,now);
+ if(!aligned)return analyzer;
+ const scopedTasks=uniqueTasks(tasks);
+ if(scopedTasks.some(t=>!['answered','abandoned','unresolved'].includes(t.operationalOutcome)))throw Error('missing-operational-evidence');
+ const operational=scopedTasks.map(t=>({
+   ...t,terminationType:t.operationalOutcome==='answered'?'normal':t.operationalOutcome==='abandoned'?'abandoned':'unresolved',
+   // A connected active call is answered, but current-day duration may still change.
+   isActive:t.operationalOutcome==='answered'?false:t.isActive,originallyActive:t.isActive===true,
+   isContactHandled:t.operationalOutcome==='answered',
+   lastTeam:{name:t.operationalTeam??t.lastTeam?.name??null}
+ }));
+ const report=buildAnalyzerReport(operational,followups,from,to,group,now);
+ function reconcile(row,official){
+  return {...row,analyzerHandled:official.handled,analyzerAbandoned:official.totalAbandoned,
+    analyzerAbandonPct:official.abandonPct,analyzerPre:official.pre,analyzerPost:official.post,
+    analyzerShort:official.short,analyzerAdjusted:official.adjusted,analyzerCalledBack:official.calledBack,
+    analyzerRemaining:official.remainingAbandoned,
+    ivrDepartures:official.ivrDepartures,ivrCompleted:official.ivrCompleted,ivrRemaining:official.ivrRemaining,
+    activeContacts:official.active,activeAnswered:official.active-row.active,
+    unresolved:row.active+row.otherOutcome,
+    dashboardFollowups:row.totalAbandoned,dashboardCompleted:row.calledBack,dashboardRemaining:row.remainingAbandoned};
+ }
+ return {...report,version:4,classification:'dashboard-operational-v1',
+  rows:report.rows.map((r,i)=>reconcile(r,analyzer.rows[i])),
+  daily:report.daily.map((r,i)=>reconcile(r,analyzer.daily[i])),
+  total:reconcile(report.total,analyzer.total)};
+}

@@ -1,3 +1,4 @@
+import {enrichEvidence} from './evidence.mjs';
 import {buildReport,followupIds,central,dates,addDays,dayStart,validDate,deliveryPeriod,deliveryPeriodLabel,centralStamp,uniqueTasks,ENTRY} from './metrics.mjs';
 import {attachment,base64,display} from './exports.mjs';
 const defaults={enabled:false,frequency:'daily',time:'07:00',recipients:[],cc:[],periodMode:'current',formats:['pdf']};
@@ -19,9 +20,9 @@ export function validateSchedules(input){
   return {...conf,sendDay};
  });
 }
-export async function loadTasks(search,from,to,now=Date.now()){dates(from,to);const start=dayStart(from),end=Math.min(now,dayStart(addDays(to,1))-1);if(start>end)throw sendError('future-date-range',400);let cursor=null;const results=[],seen=new Set();
- for(let i=0;i<100;i++){const query='{ taskDetails(from: '+start+' to: '+end+(cursor?' pagination: { cursor: '+JSON.stringify(cursor)+' }':'')+') { tasks { id isActive channelType direction createdTime endedTime lastActivityTime terminationType terminationReason abandonedType isContactHandled connectedCount connectedDuration wrapupDuration queueCount queueDuration firstQueueName lastQueue { id name } lastEntryPoint { id name } lastTeam { id name } } pageInfo { hasNextPage endCursor } } }';
- const data=await search(query);const root=data?.taskDetails;if(!Array.isArray(root?.tasks)||typeof root?.pageInfo?.hasNextPage!=='boolean')throw sendError('incomplete-webex-response');results.push(...root.tasks);if(!root.pageInfo.hasNextPage)return results;
+export async function loadTasks(search,from,to,now=Date.now(),aligned=false){dates(from,to);const start=dayStart(from),end=Math.min(now,dayStart(addDays(to,1))-1);if(start>end)throw sendError('future-date-range',400);let cursor=null;const results=[],seen=new Set();
+ for(let i=0;i<100;i++){const query='{ taskDetails(from: '+start+' to: '+end+(cursor?' pagination: { cursor: '+JSON.stringify(cursor)+' }':'')+') { tasks { id isActive channelType direction createdTime endedTime lastActivityTime terminationType terminationReason abandonedType contactHandleType abandonedSlCount isContactHandled connectedCount connectedDuration wrapupDuration queueCount queueDuration firstQueueName lastQueue { id name } lastEntryPoint { id name } lastTeam { id name } } pageInfo { hasNextPage endCursor } } }';
+ const data=await search(query);const root=data?.taskDetails;if(!Array.isArray(root?.tasks)||typeof root?.pageInfo?.hasNextPage!=='boolean')throw sendError('incomplete-webex-response');results.push(...root.tasks);if(!root.pageInfo.hasNextPage)return aligned?enrichEvidence(search,uniqueTasks(results),start,end):results;
  cursor=root.pageInfo.endCursor;if(!cursor||seen.has(cursor))throw sendError('incomplete-webex-pagination');seen.add(cursor);}
  throw sendError('report-too-large-select-shorter-range');}
 // A shared, organization-scoped cache reuses complete day slices across reports.
@@ -29,39 +30,39 @@ export async function loadTasks(search,from,to,now=Date.now()){dates(from,to);co
 const CACHE_PREFIX='ceg-call-day:v1:',CACHE_INDEX='ceg-call-index:v1',CACHE_LEASE='ceg-call-lease:v1',CACHE_COOLDOWN='ceg-call-cooldown:v1';
 // Compact only the fields the metric engine needs. This also removes unused queue/team IDs.
 const CACHE_FIELDS=['id','isActive','createdTime','endedTime','lastActivityTime','terminationType','terminationReason','abandonedType','isContactHandled','connectedCount','connectedDuration','wrapupDuration','queueCount','queueDuration'];
-function packCache(entry){return {at:entry.at,complete:entry.complete,packed:entry.rows.map(t=>[...CACHE_FIELDS.map(k=>t[k]??null),Boolean(t.firstQueueName||t.lastQueue?.name),t.lastTeam?.name??null])};}
-function unpackCache(entry){if(!entry||!Array.isArray(entry.packed))return null;return {at:entry.at,complete:entry.complete,rows:entry.packed.map(a=>({...Object.fromEntries(CACHE_FIELDS.map((k,i)=>[k,a[i]])),channelType:'telephony',direction:'inbound',lastEntryPoint:{name:ENTRY},firstQueueName:a[CACHE_FIELDS.length],lastTeam:{name:a[CACHE_FIELDS.length+1]}}))};}
+function packCache(entry){return {at:entry.at,complete:entry.complete,evidenceVersion:entry.evidenceVersion??0,packed:entry.rows.map(t=>[...CACHE_FIELDS.map(k=>t[k]??null),Boolean(t.firstQueueName||t.lastQueue?.name),t.lastTeam?.name??null,t.operationalOutcome??null,t.operationalTeam??null])};}
+function unpackCache(entry){if(!entry||!Array.isArray(entry.packed))return null;return {at:entry.at,complete:entry.complete,evidenceVersion:entry.evidenceVersion??0,rows:entry.packed.map(a=>({...Object.fromEntries(CACHE_FIELDS.map((k,i)=>[k,a[i]])),channelType:'telephony',direction:'inbound',lastEntryPoint:{name:ENTRY},firstQueueName:a[CACHE_FIELDS.length],lastTeam:{name:a[CACHE_FIELDS.length+1]},operationalOutcome:a[CACHE_FIELDS.length+2],operationalTeam:a[CACHE_FIELDS.length+3]}))};}
 const CURRENT_TTL=45_000,RECENT_TTL=300_000,HISTORICAL_TTL=3_600_000,MAX_STALE=86_400_000;
-function cacheEntryValid(entry,day,now){return entry&&Array.isArray(entry.rows)&&Number.isFinite(entry.at)&&entry.at<=now&&now-entry.at<=MAX_STALE&&(day===central(now).date||entry.complete===true);}
-function cacheFresh(entry,day,now){if(!cacheEntryValid(entry,day,now))return false;const today=central(now).date,ttl=day===today||entry.rows.some(t=>t.isActive===true)?CURRENT_TTL:day>=addDays(today,-2)?RECENT_TTL:HISTORICAL_TTL;return now-entry.at<=ttl;}
+function cacheEntryValid(entry,day,now,aligned=false){return entry&&(!aligned||entry.evidenceVersion===1)&&Array.isArray(entry.rows)&&Number.isFinite(entry.at)&&entry.at<=now&&now-entry.at<=MAX_STALE&&(day===central(now).date||entry.complete===true);}
+function cacheFresh(entry,day,now,aligned=false){if(!cacheEntryValid(entry,day,now,aligned))return false;const today=central(now).date,ttl=day===today||entry.rows.some(t=>t.isActive===true)?CURRENT_TTL:day>=addDays(today,-2)?RECENT_TTL:HISTORICAL_TTL;return now-entry.at<=ttl;}
 function cacheRetry(code,retry){return Object.assign(sendError(code,code==='upstream-rate-limited'?429:503),{retryAfter:Math.max(1,Math.ceil(retry||5))});}
 function reportTaskResult(entries,days,now,used,stale=false){
  const rows=days.flatMap(d=>entries[d].rows),oldest=Math.min(...days.map(d=>entries[d].at));
  return {tasks:rows,cache:{cachedDays:used,stale,oldestFetchedAt:new Date(oldest).toISOString(),currentDayThrough:days.includes(central(now).date)?new Date(entries[central(now).date].at).toISOString():null}};
 }
 async function loadReportTasks(deps,from,to,now,allowStale){
- const days=dates(from,to),today=central(now).date;
- if(!deps.store)return {tasks:await loadTasks(deps.search,from,to,now),cache:null};
+ const days=dates(from,to),today=central(now).date,aligned=deps.operational===true;
+ if(!deps.store)return {tasks:await loadTasks(deps.search,from,to,now,aligned),cache:null};
  let entries;
  try{const r=await deps.store('cache-read',{days});if(!r.entries||typeof r.entries!=='object')throw Error('cache-unavailable');entries=r.entries;}
- catch{return {tasks:await loadTasks(deps.search,from,to,now),cache:null};}
- const fresh=()=>days.filter(d=>cacheFresh(entries[d],d,now));
+ catch{return {tasks:await loadTasks(deps.search,from,to,now,aligned),cache:null};}
+ const fresh=()=>days.filter(d=>cacheFresh(entries[d],d,now,aligned));
  if(fresh().length===days.length)return reportTaskResult(entries,days,now,days.length);
  // Only a fully fetched closed date range may use a recent last-known snapshot on rate limit.
- const fallback=()=>allowStale&&days.every(d=>d!==today&&cacheEntryValid(entries[d],d,now));
+ const fallback=()=>allowStale&&days.every(d=>d!==today&&cacheEntryValid(entries[d],d,now,aligned));
  const token=crypto.randomUUID();let lock;
- try{lock=await deps.store('cache-lease',{token});}catch{return {tasks:await loadTasks(deps.search,from,to,now),cache:null};}
+ try{lock=await deps.store('cache-lease',{token});}catch{return {tasks:await loadTasks(deps.search,from,to,now,aligned),cache:null};}
  if(!lock.acquired){if(fallback())return reportTaskResult(entries,days,now,days.length,true);throw cacheRetry(lock.rateLimited?'upstream-rate-limited':'report-busy',lock.retryAfterSeconds);}
  let cooldown=0;
  try{
   // Another request may have populated the cache between the read and lease acquisition.
   try{const latest=await deps.store('cache-read',{days});if(latest.entries)entries=latest.entries;}catch{}
-  const used=fresh().length,missing=days.filter(d=>!cacheFresh(entries[d],d,now)),runs=[];
-  for(const d of missing){const last=runs.at(-1);if(last&&addDays(last.at(-1),1)===d)last.push(d);else runs.push([d]);}
+  const used=fresh().length,missing=days.filter(d=>!cacheFresh(entries[d],d,now,aligned)),runs=[];
+  for(const d of missing){const last=runs.at(-1);if(last&&last.length<(aligned?14:30)&&addDays(last.at(-1),1)===d)last.push(d);else runs.push([d]);}
   // Fetch contiguous missing days as one paginated request, not one request per day.
   for(const run of runs){
-   const tasks=uniqueTasks(await loadTasks(deps.search,run[0],run.at(-1),now)),batch={};
-   for(const d of run)batch[d]={at:now,complete:d!==today,rows:[]};
+   const tasks=uniqueTasks(await loadTasks(deps.search,run[0],run.at(-1),now,aligned)),batch={};
+   for(const d of run)batch[d]={at:now,complete:d!==today,evidenceVersion:aligned?1:0,rows:[]};
    for(const t of tasks){if(t.createdTime===null||t.createdTime===undefined||t.createdTime===''||!Number.isFinite(Number(t.createdTime))||Number(t.createdTime)<0)throw Error('Missing creation timestamp');const d=central(Number(t.createdTime)).date;if(batch[d])batch[d].rows.push(t);}
    Object.assign(entries,batch);
    try{await deps.store('cache-write',{entries:batch});}catch{} // A cache write must never invalidate a successful source read.
@@ -74,7 +75,7 @@ async function loadReportTasks(deps,from,to,now,allowStale){
 }
 export async function reportFor(deps,from,to,group,now=Date.now(),allowStale=true){if(!validDate(from)||!validDate(to)||from>to||to>central(now).date||!['daily','weekly','monthly'].includes(group))throw sendError('invalid-report-range',400);try{dates(from,to);}catch{throw sendError('select-at-most-93-days',400);}
  const {tasks,cache}=await loadReportTasks(deps,from,to,now,allowStale);let followups=null;try{followups=await deps.followups(followupIds(tasks));if(!Array.isArray(followups))followups=null;}catch{}
- const report=buildReport(tasks,followups,from,to,group,now);if(cache)report.webexCache=cache;return report;}
+ const report=buildReport(tasks,followups,from,to,group,now,deps.operational===true);if(cache)report.webexCache=cache;return report;}
 const response=(obj,status=200,headers={})=>new Response(JSON.stringify(obj),{status,headers:{...headers,'Content-Type':'application/json','Cache-Control':'no-store'}});
 const stateKey='ceg-report-settings:v1',schedulesKey='ceg-report-schedules:v2',deliveryPrefix='ceg-report-delivery:';
 export async function reportingStore(request,storage){const u=new URL(request.url),op=u.pathname.split('/').at(-1);
@@ -129,13 +130,13 @@ async function mail(deps,conf,range,test=false,now=Date.now()){if(!conf.recipien
  const key=test?'test:'+crypto.randomUUID():range.group+':'+range.from+':'+range.to;
  // Read the data before taking the send lock. Failed reads remain retryable.
  const report=await reportFor(deps,range.from,range.to,range.group,now,false);
- if(!report.callbacksAvailable||report.total.unknownElapsed||report.total.unknownQueue||report.total.unknownHandle||report.total.unknownWait||(!report.partial&&report.total.active))throw sendError('report-incomplete-email-not-sent');
+ if(!report.callbacksAvailable||report.total.unknownElapsed||report.total.unknownQueue||report.total.unknownHandle||report.total.unknownWait||(!report.partial&&(report.total.activeContacts??report.total.active)))throw sendError('report-incomplete-email-not-sent');
  const periodLabel=deliveryPeriodLabel(range.group,conf.periodMode),reportType=range.group[0].toUpperCase()+range.group.slice(1),period=range.from===range.to?range.from:range.from+' to '+range.to;
  const snapshot=centralStamp(Date.parse(report.asOf)),webexSnapshot=report.webexCache?.currentDayThrough?centralStamp(Date.parse(report.webexCache.currentDayThrough)):snapshot;report.deliveryPeriod=periodLabel;
  const files=conf.formats.map(f=>attachment(report,f));
  const claim=await deps.store('claim',{key,period,frequency:range.group,periodMode:conf.periodMode,formats:conf.formats,recipientCount:conf.recipients.length,ccCount:conf.cc.length,testFrequency:test?conf.frequency:undefined});if(!claim.claimed)return {success:true,skipped:true,reason:test?'test-recently-attempted':'already-attempted'};
  const subject=(test?'TEST | ':'')+'VisionBank CEG '+reportType+' Performance | '+period+' | '+periodLabel;
- const text='VisionBank CEG '+reportType+' Performance Report\nReporting period: '+period+' (Central time)\nCoverage: '+periodLabel+'\nData as of: '+webexSnapshot+'\n'+(report.webexCache?.cachedDays?'Webex cache: '+report.webexCache.cachedDays+' day(s) reused; oldest source fetch '+centralStamp(Date.parse(report.webexCache.oldestFetchedAt))+'\n':'')+(report.partial?'Status: In progress — includes current-day data through the snapshot; results may change.\n':'Status: Closed date range; callback status can still change.\n')+'\nPerformance summary\nInbound: '+report.total.inbound+'\nQueued: '+report.total.queued+'\nCalls handled: '+report.total.handled+'\nCEG answered: '+report.total.ceg+' ('+display(report.total.cegPct,'pct')+')\nBack-Up CEG answered: '+report.total.backup+' ('+display(report.total.backupPct,'pct')+')\nRetail CEG answered: '+report.total.retail+' ('+display(report.total.retailPct,'pct')+')'+(report.total.other?'\nOther/unmapped handled (audit): '+report.total.other:'')+'\nTotal abandoned: '+report.total.totalAbandoned+' ('+display(report.total.abandonPct,'pct')+')\nAbandoned under 15 seconds: '+display(report.total.short)+'\nAdjusted abandoned: '+display(report.total.adjusted)+' ('+display(report.total.adjustedPct,'pct')+')\nCalled back and answered: '+report.total.calledBack+'\nAbandons after callbacks: '+report.total.remainingAbandoned+'\nAdjusted 15s+ after callbacks: '+display(report.total.remainingAdjusted)+'\nAdditional IVR customer departures: '+report.total.ivrDepartures+'\nDashboard follow-up eligible (Analyzer + IVR): '+report.total.dashboardFollowups+'\nDashboard follow-ups completed: '+report.total.dashboardCompleted+'\nDashboard follow-ups pending: '+report.total.dashboardRemaining+'\n'+(report.partial?'Active calls at snapshot (outcomes not finalized): '+report.total.active+'\n':'')+'\nAttached: '+conf.formats.map(f=>f==='xlsx'?'Excel (.xlsx)':'PDF').join(' and ')+' report(s) covering the reporting period above. Callback status as of '+snapshot+'.';
+ const text='VisionBank CEG '+reportType+' Performance Report\nReporting period: '+period+' (Central time)\nCoverage: '+periodLabel+'\nData as of: '+webexSnapshot+'\n'+(report.webexCache?.cachedDays?'Webex cache: '+report.webexCache.cachedDays+' day(s) reused; oldest source fetch '+centralStamp(Date.parse(report.webexCache.oldestFetchedAt))+'\n':'')+(report.partial?'Status: In progress — includes current-day data through the snapshot; results may change.\n':'Status: Closed date range; callback status can still change.\n')+'\nPerformance summary'+(report.classification?' (dashboard-aligned)':'')+'\nInbound: '+report.total.inbound+'\nQueued: '+report.total.queued+'\nCalls handled: '+report.total.handled+'\nCEG answered: '+report.total.ceg+' ('+display(report.total.cegPct,'pct')+')\nBack-Up CEG answered: '+report.total.backup+' ('+display(report.total.backupPct,'pct')+')\nRetail CEG answered: '+report.total.retail+' ('+display(report.total.retailPct,'pct')+')'+(report.total.other?'\nOther/unmapped handled (audit): '+report.total.other:'')+'\nTotal abandoned: '+report.total.totalAbandoned+' ('+display(report.total.abandonPct,'pct')+')\nAbandoned under 15 seconds: '+display(report.total.short)+'\nAdjusted abandoned: '+display(report.total.adjusted)+' ('+display(report.total.adjustedPct,'pct')+')\nCalled back and answered: '+report.total.calledBack+'\nAbandons after callbacks: '+report.total.remainingAbandoned+'\nAdjusted 15s+ after callbacks: '+display(report.total.remainingAdjusted)+'\nIVR customer departures (Analyzer category): '+report.total.ivrDepartures+(report.classification?'\n\nAnalyzer reconciliation (termination-based):\nHandled: '+report.total.analyzerHandled+'\nAbandoned: '+report.total.analyzerAbandoned+' ('+display(report.total.analyzerAbandonPct,'pct')+')\nUnresolved operational contacts: '+report.total.unresolved:'')+'\nDashboard follow-up eligible: '+report.total.dashboardFollowups+'\nDashboard follow-ups completed: '+report.total.dashboardCompleted+'\nDashboard follow-ups pending: '+report.total.dashboardRemaining+'\n'+(report.partial?'Active calls at snapshot (outcomes not finalized): '+(report.total.activeContacts??report.total.active)+'\n':'')+'\nAttached: '+conf.formats.map(f=>f==='xlsx'?'Excel (.xlsx)':'PDF').join(' and ')+' report(s) covering the reporting period above. Callback status as of '+snapshot+'.';
 
  try{const result=await deps.send({to:conf.recipients.join(','),cc:conf.cc.join(','),subject,text,html:'<p>'+text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('\n','<br>')+'</p>',attachments:files.map(f=>({name:f.name,content:base64(f.bytes)}))});if(result?.success!==true)throw Error('Email provider did not confirm');await deps.store('finish',{key,status:'sent'});return {success:true,status:'sent',frequency:range.group,period,coverage:periodLabel,asOf:report.asOf};}
  catch{try{await deps.store('finish',{key,status:'uncertain'});}catch{}throw sendError('delivery-uncertain-review-history-before-retry');}}

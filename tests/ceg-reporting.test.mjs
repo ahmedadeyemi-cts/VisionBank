@@ -194,3 +194,43 @@ test('Retail share reconciles with CEG, backup and unmapped across all periods a
  }
  assert.equal(buildReport([],[],day,day,'daily',now).total.retailPct,null);
 });
+
+test('dashboard-aligned evidence and Analyzer outcomes reconcile independently, including active answered and IVR',async()=>{
+ const {hasAnswer,hasAbandon,classify}=await import('../ceg-reporting/evidence.mjs');
+ const noAnswer={connectedCount:0,isContactHandled:false,connectedDuration:0};
+ const sample=[
+  make('normal',8),
+  make('non-normal',9,{terminationType:'other',...noAnswer,lastTeam:{name:'Retail CEG Agents'}}),
+  make('ivr',10,{...noAnswer,terminationType:'self_service',terminationReason:'Customer Left',abandonedType:'treatment',queueCount:0,endedTime:start+10*3600000+8000}),
+  make('abandon',11,{...noAnswer,terminationType:'abandoned',abandonedType:'queue',endedTime:start+11*3600000+20000}),
+  make('active-answer',12,{isActive:true,terminationType:null,lastTeam:{name:'Back-Up CEG Agents'}}),
+  make('active-unresolved',13,{isActive:true,...noAnswer,terminationType:null,abandonedType:'queue'}),
+  make('queue-no-answer',14,{...noAnswer,terminationType:'other',lastTeam:null}),
+  make('unresolved',15,{...noAnswer,terminationType:'other'}),
+ ];
+ const deps={operational:true,search:async q=>{
+  if(q.includes('taskLegDetails'))return {taskLegDetails:{taskLegs:[{taskId:'queue-no-answer',handleType:'abandoned'}],pageInfo:{hasNextPage:false}}};
+  if(q.includes('agentSession'))return {agentSession:{agentSessions:[{teamName:'Retail CEG Agents',channelInfo:[{channelType:'telephony',activities:{nodes:[{taskId:'non-normal',state:'connected',startTime:start+9*3600000}]}}]}],pageInfo:{hasNextPage:false}}};
+  return {taskDetails:{tasks:q.includes('activities(first')?[]:sample,pageInfo:{hasNextPage:false}}};
+ },followups:async ids=>{assert.ok(ids.includes('ivr'));assert.ok(ids.includes('queue-no-answer'));return [{contactId:'ivr',done:true}]}};
+ assert.equal(hasAnswer({},[],[{eventName:'connect'}]),false);assert.equal(hasAbandon({abandonedType:'treatment'}),true);
+ assert.equal(classify({isActive:true,abandonedType:'treatment'}),'unresolved');assert.equal(classify({connectedCount:1,abandonedType:'treatment'}),'answered');
+ for(const group of ['daily','weekly','monthly']){
+  const r=await reportFor(deps,day,day,group,now),t=r.total;
+  assert.equal(r.classification,'dashboard-operational-v1');assert.equal(t.inbound,8);assert.equal(t.handled,3);assert.equal(t.totalAbandoned,3);
+  assert.equal(t.analyzerHandled,1);assert.equal(t.analyzerAbandoned,1);assert.equal(t.ivrDepartures,1);assert.equal(t.short,1);
+  assert.equal(t.calledBack,1);assert.equal(t.remainingAbandoned,2);assert.equal(t.dashboardFollowups,3);
+  assert.equal(t.ceg,1);assert.equal(t.backup,1);assert.equal(t.retail,1);
+  assert.equal(t.activeContacts,2);assert.equal(t.activeAnswered,1);assert.equal(t.unresolved,2);
+  assert.equal(t.handled+t.totalAbandoned+t.unresolved,t.inbound);
+  assert.ok(Buffer.from(attachment(r,'xlsx').bytes).includes(Buffer.from('Analyzer abandoned')));
+  assert.ok(Buffer.from(attachment(r,'pdf').bytes).includes(Buffer.from('Analyzer reconciliation')));
+ }
+});
+test('operational cache must refresh old Analyzer-only slices and reuse enriched evidence',async()=>{
+ const {store,map}=cacheFixture(),when=Date.now(),d=addDays(central(when).date,-5),task={...base,id:'enriched',createdTime:dayStart(d)+3600000,endedTime:dayStart(d)+3700000};
+ let queries=0;const dep={store,search:async()=>{queries++;return {taskDetails:{tasks:[task],pageInfo:{hasNextPage:false}}}},followups:async()=>[]};
+ await reportFor(dep,d,d,'daily',when);assert.equal(queries,1);
+ const r=await reportFor({...dep,operational:true},d,d,'daily',when+1000);assert.equal(queries,2);assert.equal(r.total.handled,1);assert.equal(r.total.analyzerHandled,1);
+ const r2=await reportFor({...dep,operational:true},d,d,'weekly',when+2000);assert.equal(queries,2);assert.equal(r2.total.handled,1);assert.equal(map.get('ceg-call-day:v1:'+d).evidenceVersion,1);
+});

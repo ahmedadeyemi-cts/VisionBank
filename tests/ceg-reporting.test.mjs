@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 import {buildReport,dayStart,central,abandonedIds,deliveryPeriod,addDays} from '../ceg-reporting/metrics.mjs';
-import {attachment} from '../ceg-reporting/exports.mjs';
+import {attachment,COLS} from '../ceg-reporting/exports.mjs';
 import {settings,validateSchedules,reportFor,previousPeriod,handle,reportingStore,scheduled} from '../ceg-reporting/service.mjs';
 const day='2026-12-15',now=Date.parse('2026-12-16T15:00Z'),start=dayStart(day);
 const base={isActive:false,channelType:'telephony',direction:'inbound',lastEntryPoint:{name:'Production CEG'},queueCount:1,queueDuration:4000,connectedCount:1,isContactHandled:true,connectedDuration:140000,wrapupDuration:18000,terminationType:'normal',lastTeam:{name:'CEG Agents'}};
@@ -13,7 +13,7 @@ for(let i=0;i<4;i++)tasks.push(make('outside'+i,7,{terminationType:'other',queue
 tasks.push(make('outbound',15,{direction:'outbound'}),make('alien',15,{lastEntryPoint:{name:'Alianza'}}),tasks[0]);
 const followups=[{contactId:'PRE0',done:true},{contactId:'post2',done:true},{contactId:'post1',done:false}];
 const report=buildReport(tasks,followups,day,day,'daily',now);
-test('reconciles entry totals, prequeue, short, completed callback, weighted teams and peak hours',()=>{const a=report.total;assert.equal(a.inbound,144);assert.equal(a.queued,135);assert.equal(a.handled,126);assert.equal(a.totalAbandoned,8);assert.equal(a.pre,5);assert.equal(a.post,3);assert.equal(a.short,7);assert.equal(a.adjusted,1);assert.equal(a.calledBack,2);assert.equal(a.remainingAbandoned,6);assert.equal(a.remainingAdjusted,0);assert.equal(a.ceg,120);assert.equal(a.backup,6);assert.equal(a.cegPct,120/126);assert.deepEqual(a.highAbandonHours,[14]);assert.deepEqual(a.busiestHours,[15]);assert.equal(a.averageHandle,158000);assert.equal(a.averageWait,4000);assert.equal(abandonedIds(tasks).length,8);});
+test('reconciles entry totals, prequeue, short, completed callback, weighted teams and peak hours',()=>{const a=report.total;assert.equal(a.inbound,144);assert.equal(a.queued,135);assert.equal(a.handled,126);assert.equal(a.totalAbandoned,8);assert.equal(a.pre,5);assert.equal(a.post,3);assert.equal(a.short,7);assert.equal(a.adjusted,1);assert.equal(a.calledBack,2);assert.equal(a.remainingAbandoned,6);assert.equal(a.remainingAdjusted,0);assert.equal(a.ceg,120);assert.equal(a.backup,6);assert.equal(a.retail,0);assert.equal(a.retailPct,0);assert.equal(a.cegPct,120/126);assert.deepEqual(a.highAbandonHours,[14]);assert.deepEqual(a.busiestHours,[15]);assert.equal(a.averageHandle,158000);assert.equal(a.averageWait,4000);assert.equal(abandonedIds(tasks).length,8);});
 test('missing callbacks distinguished from zero, reopened callbacks not counted and DST correct',()=>{assert.equal(buildReport(tasks,null,day,day,'daily',now).total.calledBack,null);assert.equal(buildReport(tasks,[{contactId:'post2',done:false}],day,day,'daily',now).total.remainingAdjusted,1);assert.equal(dayStart('2026-03-09')-dayStart('2026-03-08'),23*3600000);assert.equal(dayStart('2026-11-02')-dayStart('2026-11-01'),25*3600000);assert.equal(central(dayStart(day)).date,day);});
 test('period weighting, equal peaks, Monday week and month',()=>{const r=buildReport([make('a',10),make('b',11)],[],day,day,'weekly',now);assert.deepEqual(r.total.busiestHours,[10,11]);assert.equal(r.rows[0].label,'2026-12-14');assert.equal(buildReport([],[],day,day,'monthly',now).rows[0].label,'2026-12');assert.equal(previousPeriod('weekly',Date.parse('2026-12-14T14:00Z')).from,'2026-12-07');});
 test('true PDF and XLSX exports',()=>{const pdf=attachment(report,'pdf'),xlsx=attachment(report,'xlsx');assert.equal(Buffer.from(pdf.bytes).subarray(0,8).toString(),'%PDF-1.4');assert.equal(Buffer.from(xlsx.bytes).readUInt32LE(),0x04034b50);if(process.env.CEG_TEST_OUTPUT){fs.writeFileSync(process.env.CEG_TEST_OUTPUT+'/ceg-test.pdf',pdf.bytes);fs.writeFileSync(process.env.CEG_TEST_OUTPUT+'/ceg-test.xlsx',xlsx.bytes);}});
@@ -133,7 +133,7 @@ test('all test emails ignore page filters, query their own range, name attachmen
  const store=async(op,input)=>(await (await reportingStore(new Request('https://internal/ceg-reporting/'+op,{method:input?'POST':'GET',...(input?{body:JSON.stringify(input)}:{})}),storage)).json());
  const configs=['daily','weekly','monthly'].map(f=>({enabled:false,frequency:f,time:'07:00',recipients:['test@example.com'],cc:[],formats:['pdf','xlsx'],periodMode:'current',...(f==='daily'?{}:{sendDay:1})}));await store('schedules',{schedules:configs});
  const data=['2026-12-01','2026-12-14','2026-12-15'].map((d,i)=>({...base,id:'period'+i,createdTime:dayStart(d)+14*3600000,endedTime:dayStart(d)+14*3600000+158000}));
- data.push({...data[2],id:'active',isActive:true});const calls=[],queries=[];
+ data[2].lastTeam={name:'Retail CEG Agents'};data.push({...data[2],id:'active',isActive:true});const calls=[],queries=[];
  const deps={authorize:async()=>({ok:true}),store,search:async q=>{const [,from,to]=q.match(/taskDetails\(from: (\d+) to: (\d+)/).map(Number);queries.push([from,to]);return {taskDetails:{tasks:data.filter(t=>t.createdTime>=from&&t.createdTime<=to),pageInfo:{hasNextPage:false}}};},followups:async()=>[],send:async x=>{calls.push(x);return {success:true};}};
  for(const f of ['daily','weekly','monthly']){
   const res=await handle(new Request('https://test/api/webex/ceg-report/test',{method:'POST',headers:{Origin:'https://visionbank-dashboard.onrender.com'},body:JSON.stringify({schedule:f,from:'2026-11-14',to:'2026-11-14',group:'daily'})}),deps,{},when);
@@ -143,7 +143,7 @@ test('all test emails ignore page filters, query their own range, name attachmen
  for(const [i,f] of ['daily','weekly','monthly'].entries()){
   const x=calls[i],range=deliveryPeriod(f,'current',when),period=range.from===range.to?range.from:range.from+' to '+range.to;
   assert.ok(x.subject.includes(period));assert.ok(x.subject.includes(f[0].toUpperCase()+f.slice(1)+' Performance'));
-  assert.ok(x.text.includes('Reporting period: '+period+' (Central time)'));assert.ok(x.text.includes('Data as of: 2026-12-15 19:50 CT'));assert.ok(x.text.includes('In progress'));assert.ok(x.text.includes('Inbound: '+(i+2)));assert.ok(x.text.includes('Active calls at snapshot (outcomes not finalized): 1'));
+  assert.ok(x.text.includes('Reporting period: '+period+' (Central time)'));assert.ok(x.text.includes('Data as of: 2026-12-15 19:50 CT'));assert.ok(x.text.includes('In progress'));assert.ok(x.text.includes('Inbound: '+(i+2)));assert.ok(x.text.includes('Active calls at snapshot (outcomes not finalized): 1'));assert.ok(x.text.includes('Retail CEG answered: 1 ('+(100/(i+1)).toFixed(2)+'%)'));
   assert.deepEqual(x.attachments.map(a=>a.name),['pdf','xlsx'].map(e=>'VisionBank_CEG_'+f+'_'+range.from+'_'+range.to+'.'+e));
  }
 });
@@ -155,12 +155,12 @@ function cacheFixture(){
 test('shared cache reuses dates across intervals, refreshes callback status, and respects Retry-After',async()=>{
  const {store,map}=cacheFixture(),when=Date.now(),today=central(when).date,d=addDays(today,-5),d0=addDays(d,-1);
  const task={...base,id:'abandon-cache',createdTime:dayStart(d)+14*3600000,endedTime:dayStart(d)+14*3600000+21_000,terminationType:'abandoned'};
- const earlier={...base,id:'earlier',createdTime:dayStart(d0)+14*3600000,endedTime:dayStart(d0)+14*3600000+158000};
+ const earlier={...base,id:'earlier',lastTeam:{name:'Retail CEG Agents'},createdTime:dayStart(d0)+14*3600000,endedTime:dayStart(d0)+14*3600000+158000};
  const raw=[task,earlier,{...task,id:'outside',lastEntryPoint:{name:'other'}}];let done=[],queries=0,limited=false;
  const deps={store,authorize:async()=>({ok:true}),search:async query=>{queries++;if(limited)throw Object.assign(Error('rate'),{code:'upstream-rate-limited',retryAfter:60,http:429});const [,from,to]=query.match(/taskDetails\(from: (\d+) to: (\d+)/).map(Number);return {taskDetails:{tasks:raw.filter(t=>t.createdTime>=from&&t.createdTime<=to),pageInfo:{hasNextPage:false}}};},followups:async()=>done};
  const first=await reportFor(deps,d,d,'daily',when);assert.equal(first.total.inbound,1);assert.equal(first.total.calledBack,0);assert.equal(queries,1);assert.equal(first.webexCache.cachedDays,0);
  done=[{contactId:'abandon-cache',done:true}];const second=await reportFor(deps,d,d,'daily',when+1000);assert.equal(second.total.calledBack,1);assert.equal(second.total.remainingAdjusted,0);assert.equal(queries,1);assert.equal(second.webexCache.cachedDays,1);
- const weekly=await reportFor(deps,d0,d,'weekly',when+2000);assert.equal(weekly.total.inbound,2);assert.equal(weekly.total.handled,1);assert.equal(weekly.total.totalAbandoned,1);assert.equal(weekly.webexCache.cachedDays,1);assert.equal(queries,2);
+ const weekly=await reportFor(deps,d0,d,'weekly',when+2000);assert.equal(weekly.total.inbound,2);assert.equal(weekly.total.handled,1);assert.equal(weekly.total.retail,1);assert.equal(weekly.total.retailPct,1);assert.equal(weekly.total.totalAbandoned,1);assert.equal(weekly.webexCache.cachedDays,1);assert.equal(queries,2);
  const stored=map.get('ceg-call-day:v1:'+d);assert.ok(Array.isArray(stored.packed));assert.ok(!JSON.stringify(stored).includes('outside'));assert.ok(!JSON.stringify(stored).includes('firstQueueName'));
  limited=true;const stale=await reportFor(deps,d,d,'daily',when+3_600_001);assert.equal(stale.webexCache.stale,true);assert.equal(stale.total.inbound,1);assert.equal(stale.total.calledBack,1);assert.equal(queries,3);
  await assert.rejects(reportFor(deps,d,d,'daily',when+3_600_001,false),e=>e.code==='upstream-rate-limited'&&e.retryAfter>0);assert.equal(queries,3);
@@ -178,4 +178,19 @@ test('the shared lease blocks overlapping calls and never stores incomplete pagi
  let queries=0;const deps={store,search:async()=>{queries++;return {taskDetails:{tasks:[],pageInfo:{hasNextPage:true,endCursor:'same'}}};},followups:async()=>[]};
  await assert.rejects(reportFor(deps,d,d,'daily',when),e=>e.code==='report-busy');assert.equal(queries,0);
  await store('cache-release',{token,cooldown:0});await assert.rejects(reportFor(deps,d,d,'daily',when),/incomplete-webex-pagination/);assert.equal(queries,2);assert.equal(map.has('ceg-call-day:v1:'+d),false);
+});
+
+test('Retail share reconciles with CEG, backup and unmapped across all periods and exports',()=>{
+ const names=['CEG Agents','Back-Up CEG Agents','Retail CEG','Retail CEG Agents','Retail Group','Retail Team','Other Retail Support'];
+ const sample=names.map((name,i)=>make('team-'+i,10,{lastTeam:{name}}));
+ sample.push(make('unmapped',11,{lastTeam:null}),make('outbound-retail',11,{direction:'outbound',lastTeam:{name:'Retail CEG'}}),make('retail-abandoned',11,{terminationType:'abandoned',lastTeam:{name:'Retail CEG'}}),sample[2]);
+ for(const g of ['daily','weekly','monthly']){
+  const r=buildReport(sample,[],day,day,g,now),a=r.total;
+  assert.equal(a.handled,8);assert.equal(a.ceg,1);assert.equal(a.backup,1);assert.equal(a.retail,4);assert.equal(a.other,2);
+  assert.equal(a.ceg+a.backup+a.retail+a.other,a.handled);assert.equal(a.retailPct,0.5);
+  assert.equal(a.handledByTeam.reduce((n,t)=>n+t.handled,0),a.handled);assert.equal(a.handledByTeam.find(t=>t.team==='Retail CEG').handled,1);
+  const pdf=Buffer.from(attachment(r,'pdf').bytes).toString(),xlsx=Buffer.from(attachment(r,'xlsx').bytes).toString();
+  assert.ok(pdf.includes('Retail CEG'));assert.ok(pdf.includes('Dashboard follow-up reconciliation'));assert.ok(xlsx.includes('Retail CEG handled'));assert.ok(xlsx.includes('Retail CEG %'));assert.equal(COLS.find(c=>c[1]==='retailPct')[2],'pct');
+ }
+ assert.equal(buildReport([],[],day,day,'daily',now).total.retailPct,null);
 });

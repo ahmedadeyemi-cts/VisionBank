@@ -115,3 +115,12 @@ test('report and callback assets are cache-busted for follow-up correlation',()=
     assert.equal(new Set(urls).size, 1, asset + ' version should match across report pages');
   }
 });
+test('Shared Ogden ANI is labeled and cannot establish customer follow-up',()=>{
+ const api=reportApi(),a=row('a','+15152752420','5159564343',100,200,{internalCaller:true,outboundFollowup:{at:250}});
+ assert.match(api.callerCell(a,true),/Branch Forward — Ogden/);
+ assert.doesNotMatch(api.callerCell(a,true),/Internal/);
+ assert.doesNotMatch(api.callerCell({...a,ani:'5155550101'},false),/Ogden/);
+ const result=api.correlateAbandonedFollowups([a],[row('b','(515) 275-2420',a.dnis,300,400)]);
+ assert.equal(api.applyFollowupEvidence(result)[0].followupCode,'needs-followup');
+ assert.equal(api.applyFollowupEvidence([{...result[0],manualFollowup:{done:true,at:500}}])[0].followupCode,'manual-done');
+});

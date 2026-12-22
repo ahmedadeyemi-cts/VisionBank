@@ -69,3 +69,11 @@ test('Badge holds a brief gap only within the same session and expires without r
   assert.equal(show(null,1000),'Not reported');
   assert.equal(show(gap,2000),'Not reported');
 });
+test('Consult and hold fallback requires fresh session evidence',()=>{
+ for(const [raw,label] of [['connected-consulting','Consulting'],['ConnectedConsultReserved','Consulting'],['on-hold','On hold'],['EndConsult','Consult ended'],['consult-done','Consult ended'],['hold-done','Hold ended']]){
+  const a={...agent(session('unknown')),state:raw};
+  assert.equal(state(a).label,label);
+  assert.equal(state({...a,sessionId:null}).category,'unknown');
+  assert.equal(state(a,noWork,dash,live,now+46000).category,'unknown');
+ }
+});

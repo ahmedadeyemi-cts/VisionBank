@@ -25,7 +25,12 @@ test('Browser defaults Today, keeps history rows, supports session, rejects stal
  change({target:{value:'today'}});assert.equal(api.mode('chat'),'today');assert.equal(api.voice([{agentId:'a',inbound:0}])[0].inbound,12);
  api.setChatMode('today');assert.equal(api.chat(chat()).rows[0].performanceOffered,13);
 
- change({target:{value:'today'}});clock+=150001;assert.equal(api.voice([{agentId:'a',inbound:0}])[0].inbound,null);clock=day+86400000;assert.equal(api.ready(),false);
+ change({target:{value:'today'}});clock+=150001;assert.equal(api.voice([{agentId:'a',inbound:0}])[0].inbound,null);const active=[{agentId:'a',sessionId:'current'}];
+ assert.equal(api.voice(active)[0].inbound,12);
+ assert.equal(api.voice(active)[0].retainedAt,now);
+ assert.equal(api.voice([{agentId:'other',sessionId:'current'}])[0].inbound,null);
+ clock=now+600000;assert.equal(api.voice(active)[0].inbound,null);
+ clock=day+86400000;assert.equal(api.ready(),false);assert.equal(api.voice(active)[0].inbound,null);
  });
 
 test('Backend integration preserves existing source and rejects duplicate integration',async()=>{

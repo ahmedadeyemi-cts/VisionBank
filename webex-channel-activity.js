@@ -83,7 +83,13 @@
       recent(agent?.chatChannel?.observedAt,now) &&
       agent.chatChannel.source === 'agentSession.channelInfo' &&
       agent.chatChannel.reason === 'channel-not-returned';
-    return {phone:channelView('phone',voice,state),chat:{...channelView('chat',chat,state),reportedAbsent}};
+    const phone=channelView('phone',voice,state);
+    const indicator=valid && root.VB_AGENT_INDICATORS?.stateFor?.(agent,null,dashboard,null,now);
+    if(indicator?.category==='engaged' && ['Consulting','On hold'].includes(indicator.label) &&
+      !voice.known && !text(agent.voiceChannel?.reason)){
+      phone.tone='engaged';phone.label=indicator.label;phone.tooltip='Phone: '+indicator.label;
+    }
+    return {phone,chat:{...channelView('chat',chat,state),reportedAbsent}};
   }
   function summary(m) {
     return m ? `Phone: ${m.phone.label}; Chat: ${m.chat.label}${m.chat.slots?' ('+m.chat.slots+' active / configured limit)':''}` : 'Phone: Not reported; Chat: Not reported';

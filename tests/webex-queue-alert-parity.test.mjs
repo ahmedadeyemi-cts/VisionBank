@@ -25,7 +25,7 @@ test('Webex waiting badges use the same 0 green, 1 yellow, 2+ red visual contrac
 
 test('Webex queue alert renderer is cache-busted for the parity fix',()=>{
   const html=read('webex.html');
-  assert.match(html,/webex-integrated-chat\.js\?v=20261214-agent-refresh/);
+  assert.match(html,/webex-integrated-chat\.js\?v=20261222-branch/);
   assert.match(html,/portal-enterprise\.css\?v=20261006-shell6/);
 });
 

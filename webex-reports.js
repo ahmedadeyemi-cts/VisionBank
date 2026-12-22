@@ -72,6 +72,16 @@
     return digits.length >= 7 ? digits : "";
   }
 
+  // This ANI is shared by forwarded Ogden calls, so it cannot identify a customer.
+  const ogden = row => phoneKey(row?.ani) === '5152752420';
+  const branchLabel = 'Branch Forward — Ogden';
+  const callerType = row => ogden(row) ? branchLabel : row.internalCaller === true ? 'Internal' : '';
+  function callerCell(row, showInternal=false) {
+    const number=html(row.ani || "-");
+    if(ogden(row)) return number+' <span class="vb-call-badge" style="background:#e0f2fe;color:#0c4a6e;white-space:normal" title="Shared branch number. Verify the original caller before calling back.">'+branchLabel+'</span>';
+    return number+(showInternal && row.internalCaller===true?' <span class="vb-call-badge vb-call-internal">Internal</span>':'');
+  }
+
   function sameDestination(a, b) {
     const left = phoneKey(a);
     const right = phoneKey(b);
@@ -113,14 +123,14 @@
     return abandoned.map(row => {
       const ani = phoneKey(row?.ani);
       const after = Math.max(Number(row?.endEpoch || 0), Number(row?.startEpoch || 0));
-      if (!ani || !after) return {
+      if (!ani || !after || ogden(row)) return {
         ...row,
         followupCode:"needs-followup",
         followupLabel:followupLabel("needs-followup"),
         followupEpoch:null,
         followupTimeCentral:"—",
         followupAgent:"—",
-        followupDetail:"No later same-number contact was found in today's reporting scope."
+        followupDetail:ogden(row)?"Shared Ogden caller ID. Verify follow-up manually.":"No later same-number contact was found in today's reporting scope."
       };
 
       const laterAnswered = (answeredByAni.get(ani) || []).filter(candidate =>
@@ -189,7 +199,7 @@
   function applyFollowupEvidence(rows) {
     const stamp=at=>new Date(at).toLocaleString('en-US',{timeZone:REPORT_TIMEZONE,timeZoneName:'short'});
     return rows.map(row=>{
-      const manual=row.manualFollowup,call=row.outboundFollowup;
+      const manual=row.manualFollowup,call=ogden(row)?null:row.outboundFollowup;
       const outboundDetail=call?`Matched by full customer number and later call time. Webex reports: ${call.status}. ${call.connectionReported?'A connection duration was reported.':'Customer connection is not confirmed.'} This does not confirm the customer was helped.`:'';
       if(manual?.done)return {...row,followupCode:'manual-done',followupLabel:'Marked Done',followupEpoch:call?.at||manual.at,
         followupTimeCentral:call?stamp(call.at):stamp(manual.at)+' (marked)',followupAgent:call?.agentName||manual.agentName+' (entered)',
@@ -308,7 +318,7 @@
   function searchableText(kind, row) {
     if (kind === "answered") {
       return [
-        row.ani,
+        row.ani, ogden(row)?branchLabel:"",
         row.dnis,
         row.agentName,
         row.wrapupReason,
@@ -321,7 +331,7 @@
     return [
       row.ani,
       row.dnis,
-      row.internalCaller === true ? 'Internal' : '',
+      callerType(row),
       row.abandonmentStage,
       row.startTimeCentral,
       row.agentName,
@@ -385,7 +395,7 @@
   function renderAnsweredRow(row) {
     return `
       <tr>
-        <td>${html(row.ani || "-")}</td>
+        <td>${callerCell(row)}</td>
         <td>${html(row.agentName || "-")}</td>
         <td>${renderWrapup(row.wrapupReason)}</td>
         <td>${html(row.startTimeCentral || "-")}</td>
@@ -407,7 +417,7 @@
     return `
       <tr class="vb-followup-row vb-followup-row-${html(code)}">
         <td><span class="vb-followup-status vb-followup-status-${html(code)}" title="${html(title)}">${html(row.followupLabel || followupLabel(code))}</span></td>
-        <td>${html(row.ani || "-")} ${row.internalCaller === true ? '<span class="vb-call-badge vb-call-internal">Internal</span>' : ""}</td>
+        <td>${callerCell(row,true)}</td>
         <td>${html(row.startTimeCentral || "-")}</td>
         <td>${html(displayedDuration(row.totalCallDuration))}</td>
         <td>${html(displayedDuration(row.totalIvrQueueDuration))}</td>
@@ -897,7 +907,7 @@
     ];
     const rows = states.abandoned.filtered.map(row => [
       row.ani || "-",
-      row.internalCaller === true ? "Internal" : "",
+      callerType(row),
       row.dnis || "-",
       row.startTimeCentral || "-",
       displayedDuration(row.totalCallDuration),
@@ -966,7 +976,7 @@
     createStoredZip,
     crc32,
     states,
-    phoneKey,
+    phoneKey,callerCell,applyFollowupEvidence,
     sameDestination,
     followupLabel,
     correlateAbandonedFollowups,

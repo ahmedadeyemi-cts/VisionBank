@@ -15,6 +15,17 @@
     const result={category:'unknown',label:'Not reported',login:false,due:false,key:null,since:null};
     if(!agent||!recent(dashboard?.generatedAtEpoch,now)||x?.revision!==4||!recent(x.observedAt,now)||!CATEGORIES.has(x.category))return result;
     const out={...result,category:x.category,label:text(x.label)||'Not reported'};
+    // Use the current Webex session only. Never infer availability from a consult ending.
+    const kind=text(agent.state||agent.status).toLowerCase().replace(/[ _]/g,'-');
+    if(agent.sessionId && ['unknown','engaged'].includes(x.category)){
+      const label=['consult','consulting','connected-consulting','connectedconsultreserved','connected-consult-reserved'].includes(kind)?'Consulting':
+        ['hold','held','on-hold','onhold'].includes(kind)?'On hold':
+        ['connected','engaged','conferencing'].includes(kind)?'Engaged':'';
+      if(label)return {...out,category:'engaged',label};
+      if(x.category==='unknown' && ['consult-done','endconsult','end-consult','hold-done'].includes(kind)){
+        return {...out,label:kind==='hold-done'?'Hold ended':'Consult ended'};
+      }
+    }
     // Positive current work wins over an older/contradictory idle snapshot for attention purposes.
     if(presentation?.active>0&&liveReport?.liveObservedAt>x.observedAt)return {...out,category:'engaged',label:'Engaged'};
     if(presentation?.wrapup>0&&liveReport?.liveObservedAt>x.observedAt)return {...out,category:'wrapup',label:'Wrap-up'};
@@ -61,6 +72,7 @@
       }
       return state;
     }
+    if(state.label!=='Not reported'){lastStates.delete(id);return state;}
     const previous=lastStates.get(id);
     if(previous?.session===session&&now>=previous.observedAt&&now-previous.observedAt<8000){
       return {...state,label:previous.label,category:previous.category,held:true,login:false,due:false,key:null};
@@ -85,7 +97,7 @@
       const state=displayState(a,p,dashboard,liveReport,now);
       cell.dataset.vbState=state.category;cell.dataset.state=state.category;cell.dataset.vbIndicator='true';
       cell.classList.remove('vb-login-cue');cell.style.removeProperty('animation-delay');cell.textContent=state.label;
-      cell.title=state.held?'Last reported state while refreshing':state.category==='unknown'?'Current state was not reported.':'Reported agent state: '+state.label;
+      cell.title=state.held?'Last reported state while refreshing':state.label==='Not reported'?'Current state was not reported.':'Reported agent state: '+state.label;
       const recovery=dashboard?.settings?.postCallRecovery, indicator=a?.stateIndicator;
       if(!state.held && recovery?.enabled && state.category==='idle' && indicator?.idleVerified && text(indicator.idleReason?.name).toLowerCase()==='recovery time' && indicator.stateStartedAt>0 && indicator.stateStartedAt<=now){
         const line=root.document.createElement('small');line.className='vb-login-notice';

@@ -278,12 +278,13 @@
       agent.querySelector('h2').hidden=true;
     }
     const wxcc = document.body.classList.contains('wxcc-layout');
+    const total=(r,k)=>r.voice?.retainedAt ? r.voice[k]+' (as of '+new Date(r.voice.retainedAt).toLocaleTimeString('en-US',{timeZone:'America/Chicago',hour:'numeric',minute:'2-digit'})+' CT)' : r.voice?.[k]??'Not reported';
     const combinedColumns=[
       ['Agent',r=>[r.name||r.agentId,r.voice?.team,r.voice?.number].filter(Boolean).join('\n')],
       ['Agent state',r=>r.overall||'Not reported',null,r=>r.overallTone||'unknown'],
       ['Channel activity',r=>window.VB_CHANNEL_ACTIVITY?.summary(r.channelActivity)||'Phone: Not reported; Chat: Not reported',null,null,'channel'],
       ['Time in state',r=>r.currentVoice?r.voice?.duration||'Not reported':'Not reported'],
-      ['Calls',r=>`Inbound: ${r.voice?.inbound??'Not reported'}\nMissed: ${r.voice?.missed??'Not reported'}\nOutbound: ${r.voice?.outbound??'Not reported'}\nTransferred: ${r.voice?.transferred??'Not reported'}\nAvg handle: ${r.voice?.avgHandle??'Not reported'}`,r=>r.voice?.inbound??-1],
+      ['Calls',r=>`Inbound: ${total(r,'inbound')}\nMissed: ${total(r,'missed')}\nOutbound: ${total(r,'outbound')}\nTransferred: ${total(r,'transferred')}\nAvg handle: ${r.voice?.avgHandle??'Not reported'}`,r=>r.voice?.inbound??-1],
       ['Chats',r=>`Offered: ${r.performanceOffered??'Not reported'}\nMissed / RONA: ${r.performanceMissedDisplay??'Not reported'}\nHandled today: ${r.lastHandlerContactsToday??'Not reported'}\nCompleted today*: ${r.lastHandlerCompletedStartedToday??'Not reported'}\nWrap-up now: ${r.wrapup??'Not reported'}`,r=>r.performanceOffered??-1,null,'missed'],
       ['Start time (Central)',r=>r.currentVoice?(document.querySelector('input[name="startDateMode"]:checked')?.value==='reporting'&&r.voice?.sessionRolledOver?r.voice.reportingStartCentral:r.voice?.sessionStartCentral)||'Not reported':'—']
     ];
@@ -293,10 +294,10 @@
       ['Number',r=>r.voice?.number||'Not reported'],
       ['Agent state',r=>r.overall||'Not reported',null,null,'state-channels'],
       ['Duration',r=>r.currentVoice?r.voice?.duration||'Not reported':'Not reported'],
-      ['Calls: Inbound',r=>r.voice?.inbound??'Not reported',r=>r.voice?.inbound??-1,null,'metric'],
-      ['Calls: Missed',r=>r.voice?.missed??'Not reported',r=>r.voice?.missed??-1,null,'metric'],
-      ['Calls: Transferred',r=>r.voice?.transferred??'Not reported',r=>r.voice?.transferred??-1,null,'metric'],
-      ['Calls: Outbound',r=>r.voice?.outbound??'Not reported',r=>r.voice?.outbound??-1,null,'metric'],
+      ['Calls: Inbound',r=>total(r,'inbound'),r=>r.voice?.inbound??-1,null,'metric'],
+      ['Calls: Missed',r=>total(r,'missed'),r=>r.voice?.missed??-1,null,'metric'],
+      ['Calls: Transferred',r=>total(r,'transferred'),r=>r.voice?.transferred??-1,null,'metric'],
+      ['Calls: Outbound',r=>total(r,'outbound'),r=>r.voice?.outbound??-1,null,'metric'],
     ];
     const separateColumns=[
       ['Agent',r=>r.name||r.agentId],

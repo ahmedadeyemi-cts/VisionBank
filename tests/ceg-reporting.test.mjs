@@ -234,3 +234,58 @@ test('operational cache must refresh old Analyzer-only slices and reuse enriched
  const r=await reportFor({...dep,operational:true},d,d,'daily',when+1000);assert.equal(queries,2);assert.equal(r.total.handled,1);assert.equal(r.total.analyzerHandled,1);
  const r2=await reportFor({...dep,operational:true},d,d,'weekly',when+2000);assert.equal(queries,2);assert.equal(r2.total.handled,1);assert.equal(map.get('ceg-call-day:v1:'+d).evidenceVersion,1);
 });
+
+const hoursFixture={fetchedAt:'2026-12-29T16:00:00Z',schedule:{name:'BusinessHours',timezone:'America/Chicago',holidaysId:'h',overridesId:'o',workingHours:[{days:['MON','TUE','WED','THU','FRI'],startTime:'08:00',endTime:'17:00'},{days:['SAT'],startTime:'08:30',endTime:'12:00'}]},holidays:{id:'h',holidays:[{name:'Christmas Eve',startDate:'2026-12-24',endDate:'2026-12-24',startTime:'12:00',endTime:'23:59',frequency:'DontRepeat'},{name:'Christmas',startDate:'2026-12-25',endDate:'2026-12-25',frequency:'Yearly',recurrence:{interval:1,daysOfWeek:[],specificDayOfMonth:25,specificMonth:'DEC'}},{name:'Saturday after Christmas',startDate:'2026-12-26',endDate:'2026-12-26',frequency:'DontRepeat'}]},overrides:{id:'o',timezone:'America/Chicago',overrides:[{name:'Early closure',startDateTime:'2026-12-23T16:00',endDateTime:'2026-12-23T17:59',workingHours:true,type:'NON_WORKING_HOURS',frequency:'DontRepeat'}]}};
+test('Webex calendar uses weekday/Saturday windows, holidays, explicit closure override and annual recurrence',async()=>{
+ const {normalizeCalendar,openDay}=await import('../ceg-reporting/calendar.mjs'),c=normalizeCalendar(hoursFixture);
+ assert.deepEqual(openDay(c,'2026-12-22').windows,['08:00–17:00']);
+ assert.deepEqual(openDay(c,'2026-12-23').windows,['08:00–16:00']);
+ assert.deepEqual(openDay(c,'2026-12-24').windows,['08:00–12:00']);
+ for(const d of ['2026-12-25','2026-12-26','2026-12-27','2027-12-25'])assert.deepEqual(openDay(c,d).windows,[]);
+ assert.deepEqual(openDay(c,'2027-01-09').windows,['08:30–12:00']);
+ assert.deepEqual(openDay(c,'2027-07-05').windows,['08:00–17:00']);
+ assert.throws(()=>normalizeCalendar({...hoursFixture,overrides:null}),/unsupported-webex-business-calendar/);
+ // Explicit working override supersedes a holiday; higher listed priority wins.
+ const copy=structuredClone(hoursFixture);copy.overrides.overrides.unshift({name:'Open window',startDateTime:'2026-12-25T09:00',endDateTime:'2026-12-25T10:29',type:'WORKING_HOURS',frequency:'DontRepeat'});
+ assert.deepEqual(openDay(normalizeCalendar(copy),'2026-12-25').windows,['09:00–10:30']);
+});
+test('business and after-hours split by arrival, not end or callback time; all outcomes and rollups reconcile',async()=>{
+ const {buildHoursReport}=await import('../ceg-reporting/calendar.mjs');
+ const {hoursReconciliation}=await import('../ceg-reporting/exports.mjs');
+ const mk=(id,d,h,m,outcome,patch={})=>{const ts=dayStart(d)+(h*60+m)*60000;return {...base,id,createdTime:ts,endedTime:ts+20000,operationalOutcome:outcome,terminationType:outcome==='answered'?'normal':'abandoned',queueCount:1,connectedCount:outcome==='answered'?1:0,isContactHandled:outcome==='answered',...patch};};
+ const rows=[
+  mk('door','2026-12-24',7,59,'abandoned'),mk('opening','2026-12-24',8,0,'answered'),
+  mk('b-abandon','2026-12-24',9,30,'abandoned'),mk('preclose','2026-12-24',11,59,'answered',{endedTime:dayStart('2026-12-24')+12*3600000+60000}),
+  mk('atclose','2026-12-24',12,0,'abandoned'),mk('holiday','2026-12-25',10,0,'abandoned'),
+  mk('closed-sat','2026-12-26',9,0,'answered',{lastTeam:{name:'Retail CEG Agents'}}),
+  mk('sunday','2026-12-27',10,0,'abandoned'),mk('early-override','2026-12-23',16,0,'abandoned')
+ ];
+ const follow=[{contactId:'door',done:true},{contactId:'b-abandon',done:true}];
+ for(const g of ['daily','weekly','monthly']){
+  const r=buildHoursReport(rows,follow,'2026-12-23','2026-12-27',g,Date.parse('2026-12-29T17:00Z'),true,hoursFixture);
+  const b=r.total,a=r.afterHours.total,t=r.allHours.total;
+  assert.equal(b.inbound,3);assert.equal(b.handled,2);assert.equal(b.totalAbandoned,1);assert.equal(b.abandonPct,1/3);assert.equal(b.calledBack,1);
+  assert.equal(a.inbound,6);assert.equal(a.handled,1);assert.equal(a.totalAbandoned,5);assert.equal(a.abandonPct,5/6);assert.equal(a.calledBack,1);assert.equal(a.retail,1);assert.equal(b.retail,0);
+  assert.equal(b.inbound+a.inbound,t.inbound);assert.equal(b.totalAbandoned+a.totalAbandoned,t.totalAbandoned);
+  assert.equal(r.daily.find(x=>x.label==='2026-12-25').abandonPct,null);
+  assert.equal(r.daily.find(x=>x.label==='2026-12-24').remainingAbandoned,0);
+  assert.deepEqual(hoursReconciliation(r).at(-1).slice(3),[3,2,1,6,1,5,9,3,6]);
+  const pdf=Buffer.from(attachment(r,'pdf').bytes).toString(),xlsx=Buffer.from(attachment(r,'xlsx').bytes).toString();
+  assert.ok(pdf.includes('BUSINESS HOURS'));assert.ok(pdf.includes('AFTER HOURS'));assert.ok(pdf.includes('Hours and call-count reconciliation'));assert.ok(xlsx.includes('After-Hours Summary'));assert.ok(xlsx.includes('Hours Reconciliation'));
+  if(process.env.CEG_TEST_OUTPUT&&g==='monthly'){fs.writeFileSync(process.env.CEG_TEST_OUTPUT+'/hours-test.pdf',attachment(r,'pdf').bytes);fs.writeFileSync(process.env.CEG_TEST_OUTPUT+'/hours-test.xlsx',attachment(r,'xlsx').bytes);}
+ }
+});
+test('calendar is loaded separately, cached, and errors never substitute all-hours metrics',async()=>{
+ const {store}=cacheFixture(),when=Date.parse('2026-12-29T16:00:00Z');let calendarReads=0,searches=0;
+ const deps={calendar:async()=>{calendarReads++;return hoursFixture;},store,search:async()=>{searches++;return {taskDetails:{tasks:[],pageInfo:{hasNextPage:false}}};},followups:async()=>[]};
+ const r=await reportFor(deps,'2026-12-24','2026-12-24','daily',when);assert.equal(r.hourScope,'business');assert.equal(calendarReads,1);assert.deepEqual(r.hoursCalendar.days[0].windows,['08:00–12:00']);
+ await reportFor(deps,'2026-12-24','2026-12-24','daily',when+500);assert.equal(calendarReads,1);
+ const before=searches;await assert.rejects(reportFor({...deps,calendar:async()=>({fetchedAt:new Date(when+61000).toISOString(),schedule:{}})},'2026-12-24','2026-12-24','daily',when+61000),/unsupported-webex-business-calendar/);assert.equal(searches,before);
+});
+test('scheduled and test emails explicitly separate business-hours and after-hours without changing recipients',async()=>{
+ const {store}=cacheFixture(),when=Date.parse('2026-12-29T16:00:00Z');
+ const schedules=['daily','weekly','monthly'].map(f=>({enabled:false,frequency:f,time:'10:00',recipients:['supervisor@example.invalid'],cc:[],formats:['pdf','xlsx'],periodMode:'current',...(f==='daily'?{}:{sendDay:1})}));await store('schedules',{schedules});
+ let sent=0;const deps={store,calendar:async()=>hoursFixture,authorize:async()=>({ok:true}),search:async()=>({taskDetails:{tasks:[],pageInfo:{hasNextPage:false}}}),followups:async()=>[],send:async x=>{sent++;assert.match(x.text,/Business-hours performance/);assert.match(x.text,/After-hours activity/);assert.match(x.text,/All-hours reconciliation/);assert.equal(x.attachments.length,2);assert.equal(x.to,'supervisor@example.invalid');return {success:true};}};
+ for(const f of ['daily','weekly','monthly']){const res=await handle(new Request('https://test/api/webex/ceg-report/test',{method:'POST',headers:{Origin:'https://visionbank-dashboard.onrender.com'},body:JSON.stringify({schedule:f})}),deps,{},when);assert.equal(res.status,200);}
+ assert.equal(sent,3);
+});

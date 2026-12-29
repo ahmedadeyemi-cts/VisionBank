@@ -1,3 +1,4 @@
+import {buildHoursReport,normalizeCalendar} from './calendar.mjs';
 import {enrichEvidence} from './evidence.mjs';
 import {buildReport,followupIds,central,dates,addDays,dayStart,validDate,deliveryPeriod,deliveryPeriodLabel,centralStamp,uniqueTasks,ENTRY} from './metrics.mjs';
 import {attachment,base64,display} from './exports.mjs';
@@ -73,13 +74,34 @@ async function loadReportTasks(deps,from,to,now,allowStale){
   throw e;
  }finally{try{await deps.store('cache-release',{token,cooldown});}catch{}}
 }
+// Cache the complete Webex calendar separately from call records. A calendar
+// failure must never silently turn an all-hours report into a business-hours report.
+async function currentCalendar(deps,now){
+ if(!deps.calendar)return null;
+ let cached=null;
+ try{cached=(await deps.store('calendar-read')).calendar;}catch{}
+ const age=now-Date.parse(cached?.fetchedAt);
+ if(cached&&Number.isFinite(age)&&age>=-10000&&age<60000){normalizeCalendar(cached);return cached;}
+ const calendar=await deps.calendar();
+ if(!calendar||!Number.isFinite(Date.parse(calendar.fetchedAt)))throw sendError('webex-business-calendar-unavailable');
+ normalizeCalendar(calendar);
+ try{await deps.store('calendar-write',{calendar});}catch{}
+ return calendar;
+}
 export async function reportFor(deps,from,to,group,now=Date.now(),allowStale=true){if(!validDate(from)||!validDate(to)||from>to||to>central(now).date||!['daily','weekly','monthly'].includes(group))throw sendError('invalid-report-range',400);try{dates(from,to);}catch{throw sendError('select-at-most-93-days',400);}
- const {tasks,cache}=await loadReportTasks(deps,from,to,now,allowStale);let followups=null;try{followups=await deps.followups(followupIds(tasks));if(!Array.isArray(followups))followups=null;}catch{}
- const report=buildReport(tasks,followups,from,to,group,now,deps.operational===true);if(cache)report.webexCache=cache;return report;}
+ const calendar=await currentCalendar(deps,now);const {tasks,cache}=await loadReportTasks(deps,from,to,now,allowStale);let followups=null;try{followups=await deps.followups(followupIds(tasks));if(!Array.isArray(followups))followups=null;}catch{}
+ const report=calendar?buildHoursReport(tasks,followups,from,to,group,now,deps.operational===true,calendar):buildReport(tasks,followups,from,to,group,now,deps.operational===true);if(cache)report.webexCache=cache;return report;}
 const response=(obj,status=200,headers={})=>new Response(JSON.stringify(obj),{status,headers:{...headers,'Content-Type':'application/json','Cache-Control':'no-store'}});
-const stateKey='ceg-report-settings:v1',schedulesKey='ceg-report-schedules:v2',deliveryPrefix='ceg-report-delivery:';
+const calendarKey='ceg-report-calendar:v1',stateKey='ceg-report-settings:v1',schedulesKey='ceg-report-schedules:v2',deliveryPrefix='ceg-report-delivery:';
 export async function reportingStore(request,storage){const u=new URL(request.url),op=u.pathname.split('/').at(-1);
  // Cache endpoints are internal to this organization-scoped Durable Object.
+ if(op==='calendar-read'&&request.method==='GET')return response({success:true,calendar:await storage.get(calendarKey)||null});
+ if(op==='calendar-write'&&request.method==='POST'){
+  const {calendar}=await request.json();normalizeCalendar(calendar);
+  if(!Number.isFinite(Date.parse(calendar.fetchedAt))||JSON.stringify(calendar).length>90000)return response({success:false,error:'invalid-calendar'},400);
+  await storage.transaction(async tx=>{const old=await tx.get(calendarKey);if(!old||Date.parse(calendar.fetchedAt)>=Date.parse(old.fetchedAt))await tx.put(calendarKey,calendar);});return response({success:true});
+ }
+
  if(op==='cache-read'&&request.method==='POST'){
   const {days}=await request.json();if(!Array.isArray(days)||days.length>93||days.some(d=>!validDate(d)))return response({success:false,error:'invalid-cache-days'},400);
   const entries={};for(const day of days){const entry=unpackCache(await storage.get(CACHE_PREFIX+day));if(entry)entries[day]=entry;}return response({success:true,entries});
@@ -126,6 +148,17 @@ export async function reportingStore(request,storage){const u=new URL(request.ur
 function scheduledDay(frequency,now,sendDay=1){const today=central(now).date;
  return frequency==='daily'||(frequency==='weekly'&&(new Date(today+'T00:00:00Z').getUTCDay()||7)===sendDay)||(frequency==='monthly'&&Number(today.slice(-2))===sendDay);}
 export function previousPeriod(frequency,now,sendDay=1){return scheduledDay(frequency,now,sendDay)?deliveryPeriod(frequency,'previous',now):null;}
+function performanceLines(t){
+ const f=(key,type)=>display(t[key],type);
+ return [
+  'Inbound: '+f('inbound'),'Queued: '+f('queued'),'Answered: '+f('handled'),'Abandoned: '+f('totalAbandoned')+' ('+f('abandonPct','pct')+')',
+  'Abandoned before / after queue: '+f('pre')+' / '+f('post'),'Under 15 seconds: '+f('short'),'Adjusted abandoned: '+f('adjusted')+' ('+f('adjustedPct','pct')+')',
+  'Busiest hour(s): '+f('busiestHours','peak'),'Highest abandonment hour(s): '+f('highAbandonHours','peak'),'Average / maximum wait: '+f('averageWait','time')+' / '+f('maxWait','time'),'Average handle: '+f('averageHandle','time'),
+  'Called back and answered: '+f('calledBack'),'Abandons after callbacks: '+f('remainingAbandoned'),'Adjusted after callbacks (15s+): '+f('remainingAdjusted'),
+  'CEG answered: '+f('ceg')+' ('+f('cegPct','pct')+')','Back-Up CEG answered: '+f('backup')+' ('+f('backupPct','pct')+')','Retail CEG answered: '+f('retail')+' ('+f('retailPct','pct')+')',
+  'Unresolved: '+f('unresolved'),'Analyzer handled / abandoned: '+f('analyzerHandled')+' / '+f('analyzerAbandoned')
+ ].join('\n');
+}
 async function mail(deps,conf,range,test=false,now=Date.now()){if(!conf.recipients.length)throw sendError('add-at-least-one-recipient',400);
  const key=test?'test:'+crypto.randomUUID():range.group+':'+range.from+':'+range.to;
  // Read the data before taking the send lock. Failed reads remain retryable.
@@ -135,8 +168,10 @@ async function mail(deps,conf,range,test=false,now=Date.now()){if(!conf.recipien
  const snapshot=centralStamp(Date.parse(report.asOf)),webexSnapshot=report.webexCache?.currentDayThrough?centralStamp(Date.parse(report.webexCache.currentDayThrough)):snapshot;report.deliveryPeriod=periodLabel;
  const files=conf.formats.map(f=>attachment(report,f));
  const claim=await deps.store('claim',{key,period,frequency:range.group,periodMode:conf.periodMode,formats:conf.formats,recipientCount:conf.recipients.length,ccCount:conf.cc.length,testFrequency:test?conf.frequency:undefined});if(!claim.claimed)return {success:true,skipped:true,reason:test?'test-recently-attempted':'already-attempted'};
- const subject=(test?'TEST | ':'')+'VisionBank CEG '+reportType+' Performance | '+period+' | '+periodLabel;
- const text='VisionBank CEG '+reportType+' Performance Report\nReporting period: '+period+' (Central time)\nCoverage: '+periodLabel+'\nData as of: '+webexSnapshot+'\n'+(report.webexCache?.cachedDays?'Webex cache: '+report.webexCache.cachedDays+' day(s) reused; oldest source fetch '+centralStamp(Date.parse(report.webexCache.oldestFetchedAt))+'\n':'')+(report.partial?'Status: In progress — includes current-day data through the snapshot; results may change.\n':'Status: Closed date range; callback status can still change.\n')+'\nPerformance summary'+(report.classification?' (dashboard-aligned)':'')+'\nInbound: '+report.total.inbound+'\nQueued: '+report.total.queued+'\nCalls handled: '+report.total.handled+'\nCEG answered: '+report.total.ceg+' ('+display(report.total.cegPct,'pct')+')\nBack-Up CEG answered: '+report.total.backup+' ('+display(report.total.backupPct,'pct')+')\nRetail CEG answered: '+report.total.retail+' ('+display(report.total.retailPct,'pct')+')'+(report.total.other?'\nOther/unmapped handled (audit): '+report.total.other:'')+'\nTotal abandoned: '+report.total.totalAbandoned+' ('+display(report.total.abandonPct,'pct')+')\nAbandoned under 15 seconds: '+display(report.total.short)+'\nAdjusted abandoned: '+display(report.total.adjusted)+' ('+display(report.total.adjustedPct,'pct')+')\nCalled back and answered: '+report.total.calledBack+'\nAbandons after callbacks: '+report.total.remainingAbandoned+'\nAdjusted 15s+ after callbacks: '+display(report.total.remainingAdjusted)+'\nIVR customer departures (Analyzer category): '+report.total.ivrDepartures+(report.classification?'\n\nAnalyzer reconciliation (termination-based):\nHandled: '+report.total.analyzerHandled+'\nAbandoned: '+report.total.analyzerAbandoned+' ('+display(report.total.analyzerAbandonPct,'pct')+')\nUnresolved operational contacts: '+report.total.unresolved:'')+'\nDashboard follow-up eligible: '+report.total.dashboardFollowups+'\nDashboard follow-ups completed: '+report.total.dashboardCompleted+'\nDashboard follow-ups pending: '+report.total.dashboardRemaining+'\n'+(report.partial?'Active calls at snapshot (outcomes not finalized): '+(report.total.activeContacts??report.total.active)+'\n':'')+'\nAttached: '+conf.formats.map(f=>f==='xlsx'?'Excel (.xlsx)':'PDF').join(' and ')+' report(s) covering the reporting period above. Callback status as of '+snapshot+'.';
+ const subject=(test?'TEST | ':'')+'VisionBank CEG '+reportType+' Performance | '+period+' | '+periodLabel+(report.afterHours?' | Business hours + after hours':'');
+ const after=report.afterHours?.total,all=report.allHours?.total,cal=report.hoursCalendar;
+ const summaryExtra=after?'\n\nAfter-hours activity (excluded from business-hours KPIs)\n'+performanceLines(after)+'\n\nAll-hours reconciliation: '+all.inbound+' inbound; '+all.handled+' answered; '+all.totalAbandoned+' abandoned; '+display(all.unresolved)+' unresolved.\nCalendar: Webex '+cal.name+' (Central); fetched '+centralStamp(Date.parse(cal.fetchedAt))+'. Calls are assigned by entry time. See attachments for actual open windows and exceptions.':'';
+ const text='VisionBank CEG '+reportType+' Performance Report\nReporting period: '+period+' (Central time)\nCoverage: '+periodLabel+'\nData as of: '+webexSnapshot+'\n'+(report.webexCache?.cachedDays?'Webex cache: '+report.webexCache.cachedDays+' day(s) reused; oldest source fetch '+centralStamp(Date.parse(report.webexCache.oldestFetchedAt))+'\n':'')+(report.partial?'Status: In progress — includes current-day data through the snapshot; results may change.\n':'Status: Closed date range; callback status can still change.\n')+'\n'+(after?'Business-hours performance (dashboard-aligned; excludes closed hours)':'Performance summary'+(report.classification?' (dashboard-aligned)':''))+'\nInbound: '+report.total.inbound+'\nQueued: '+report.total.queued+'\nCalls handled: '+report.total.handled+'\nCEG answered: '+report.total.ceg+' ('+display(report.total.cegPct,'pct')+')\nBack-Up CEG answered: '+report.total.backup+' ('+display(report.total.backupPct,'pct')+')\nRetail CEG answered: '+report.total.retail+' ('+display(report.total.retailPct,'pct')+')'+(report.total.other?'\nOther/unmapped handled (audit): '+report.total.other:'')+'\nTotal abandoned: '+report.total.totalAbandoned+' ('+display(report.total.abandonPct,'pct')+')\nAbandoned under 15 seconds: '+display(report.total.short)+'\nAdjusted abandoned: '+display(report.total.adjusted)+' ('+display(report.total.adjustedPct,'pct')+')\nCalled back and answered: '+report.total.calledBack+'\nAbandons after callbacks: '+report.total.remainingAbandoned+'\nAdjusted 15s+ after callbacks: '+display(report.total.remainingAdjusted)+'\nIVR customer departures (Analyzer category): '+report.total.ivrDepartures+(report.classification?'\n\nAnalyzer reconciliation (termination-based):\nHandled: '+report.total.analyzerHandled+'\nAbandoned: '+report.total.analyzerAbandoned+' ('+display(report.total.analyzerAbandonPct,'pct')+')\nUnresolved operational contacts: '+report.total.unresolved:'')+'\nDashboard follow-up eligible: '+report.total.dashboardFollowups+'\nDashboard follow-ups completed: '+report.total.dashboardCompleted+'\nDashboard follow-ups pending: '+report.total.dashboardRemaining+'\n'+(report.partial?'Active calls at snapshot (outcomes not finalized): '+(report.total.activeContacts??report.total.active)+'\n':'')+summaryExtra+'\nAttached: '+conf.formats.map(f=>f==='xlsx'?'Excel (.xlsx)':'PDF').join(' and ')+' report(s) covering the reporting period above. Callback status as of '+snapshot+'.';
 
  try{const result=await deps.send({to:conf.recipients.join(','),cc:conf.cc.join(','),subject,text,html:'<p>'+text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('\n','<br>')+'</p>',attachments:files.map(f=>({name:f.name,content:base64(f.bytes)}))});if(result?.success!==true)throw Error('Email provider did not confirm');await deps.store('finish',{key,status:'sent'});return {success:true,status:'sent',frequency:range.group,period,coverage:periodLabel,asOf:report.asOf};}
  catch{try{await deps.store('finish',{key,status:'uncertain'});}catch{}throw sendError('delivery-uncertain-review-history-before-retry');}}
